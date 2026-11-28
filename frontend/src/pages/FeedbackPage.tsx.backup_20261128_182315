@@ -1,0 +1,360 @@
+
+import { useEffect, useState, type FormEvent } from 'react';
+import { api } from '../api';
+import { useAuth } from '../auth';
+
+type FeedbackType = 'complaint' | 'suggestion' | 'question';
+
+type FeedbackStatus =
+  | 'new'
+  | 'in_progress'
+  | 'waiting'
+  | 'resolved'
+  | 'closed';
+
+interface FeedbackItem {
+  id: number;
+  feedback_type: FeedbackType;
+  status: FeedbackStatus;
+  subject: string;
+  message: string;
+  employee_name?: string;
+  assigned_operator_name?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+const typeLabels: Record<FeedbackType, string> = {
+  complaint: 'Жалоба',
+  suggestion: 'Предложение',
+  question: 'Вопрос',
+};
+
+const statusLabels: Record<FeedbackStatus, string> = {
+  new: 'Новое',
+  in_progress: 'В работе',
+  waiting: 'Ожидает ответа',
+  resolved: 'Решено',
+  closed: 'Закрыто',
+};
+
+const pageStyle = {
+  color: '#20251f',
+} as const;
+
+const cardStyle = {
+  background: '#ffffff',
+  border: '1px solid #e8ebe5',
+  borderRadius: 14,
+  padding: 20,
+  marginBottom: 16,
+} as const;
+
+const inputStyle = {
+  width: '100%',
+  padding: '12px 14px',
+  border: '1px solid #dfe4dc',
+  borderRadius: 9,
+  font: 'inherit',
+  background: '#fff',
+} as const;
+
+const buttonStyle = {
+  padding: '12px 20px',
+  border: 0,
+  borderRadius: 9,
+  background: '#315d3b',
+  color: '#fff',
+  fontWeight: 600,
+  cursor: 'pointer',
+} as const;
+
+export default function FeedbackPage() {
+  const { user } = useAuth();
+
+  const [feedback, setFeedback] = useState<FeedbackItem[]>([]);
+  const [feedbackType, setFeedbackType] =
+    useState<FeedbackType>('question');
+  const [subject, setSubject] = useState('');
+  const [message, setMessage] = useState('');
+
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  async function loadFeedback() {
+    try {
+      setError('');
+
+      const response = await api.get<FeedbackItem[]>('/feedback/');
+      setFeedback(response.data);
+    } catch {
+      setError('Не удалось загрузить обращения. Попробуйте обновить страницу.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadFeedback();
+  }, []);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (user?.role !== 'employee') {
+      return;
+    }
+
+    if (!subject.trim() || !message.trim()) {
+      setError('Заполните тему и текст обращения.');
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      setError('');
+      setSuccess('');
+
+      await api.post('/feedback/', {
+        feedback_type: feedbackType,
+        subject: subject.trim(),
+        message: message.trim(),
+      });
+
+      setSubject('');
+      setMessage('');
+      setFeedbackType('question');
+      setSuccess('Обращение успешно отправлено.');
+
+      await loadFeedback();
+    } catch (err: any) {
+      const detail =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        'Не удалось отправить обращение. Попробуйте ещё раз.';
+
+      setError(detail);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <section style={pageStyle}>
+      <div className="welcome-block">
+        <span className="eyebrow">FOODOFFICE</span>
+        <h1>Обратная связь</h1>
+        <p>
+          {user?.role === 'employee'
+            ? 'Здесь вы можете оставить обращение и посмотреть его статус.'
+            : 'Обращения сотрудников вашей организации.'}
+        </p>
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          style={{
+            ...cardStyle,
+            color: '#a12b2b',
+            background: '#fff5f5',
+            borderColor: '#f0cccc',
+          }}
+        >
+          {error}
+        </div>
+      )}
+
+      {success && (
+        <div
+          role="status"
+          style={{
+            ...cardStyle,
+            color: '#27633a',
+            background: '#f1f8f1',
+            borderColor: '#cfe5d1',
+          }}
+        >
+          {success}
+        </div>
+      )}
+
+      {user?.role === 'employee' && (
+        <form style={cardStyle} onSubmit={handleSubmit}>
+          <h2 style={{ marginTop: 0 }}>Новое обращение</h2>
+
+          <div style={{ marginBottom: 16 }}>
+            <label
+              htmlFor="feedback-type"
+              style={{ display: 'block', marginBottom: 8, fontWeight: 600 }}
+            >
+              Тип обращения
+            </label>
+
+            <select
+              id="feedback-type"
+              value={feedbackType}
+              onChange={(event) =>
+                setFeedbackType(event.target.value as FeedbackType)
+              }
+              style={inputStyle}
+              disabled={submitting}
+            >
+              <option value="question">Вопрос</option>
+              <option value="suggestion">Предложение</option>
+              <option value="complaint">Жалоба</option>
+            </select>
+          </div>
+
+          <div style={{ marginBottom: 16 }}>
+            <label
+              htmlFor="feedback-subject"
+              style={{ display: 'block', marginBottom: 8, fontWeight: 600 }}
+            >
+              Тема
+            </label>
+
+            <input
+              id="feedback-subject"
+              value={subject}
+              onChange={(event) => setSubject(event.target.value)}
+              placeholder="Кратко опишите тему обращения"
+              maxLength={200}
+              style={inputStyle}
+              disabled={submitting}
+              required
+            />
+          </div>
+
+          <div style={{ marginBottom: 16 }}>
+            <label
+              htmlFor="feedback-message"
+              style={{ display: 'block', marginBottom: 8, fontWeight: 600 }}
+            >
+              Сообщение
+            </label>
+
+            <textarea
+              id="feedback-message"
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              placeholder="Опишите ваш вопрос, предложение или проблему"
+              rows={5}
+              maxLength={10000}
+              style={{ ...inputStyle, resize: 'vertical' }}
+              disabled={submitting}
+              required
+            />
+          </div>
+
+          <button
+            type="submit"
+            style={{
+              ...buttonStyle,
+              opacity: submitting ? 0.6 : 1,
+            }}
+            disabled={submitting}
+          >
+            {submitting ? 'Отправка...' : 'Отправить обращение'}
+          </button>
+        </form>
+      )}
+
+      <div style={cardStyle}>
+        <h2 style={{ marginTop: 0 }}>Обращения</h2>
+
+        {loading ? (
+          <p>Загрузка обращений...</p>
+        ) : feedback.length === 0 ? (
+          <p style={{ color: '#747b72' }}>
+            Обращений пока нет.
+          </p>
+        ) : (
+          <div>
+            {feedback.map((item) => (
+              <article
+                key={item.id}
+                style={{
+                  padding: '18px 0',
+                  borderBottom: '1px solid #edf0eb',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                  }}
+                >
+                  <strong>{item.subject}</strong>
+
+                  <span
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: 20,
+                      background: '#f0f3ed',
+                      fontSize: 13,
+                    }}
+                  >
+                    {statusLabels[item.status] || item.status}
+                  </span>
+                </div>
+
+                <p style={{ margin: '10px 0', whiteSpace: 'pre-wrap' }}>
+                  {item.message}
+                </p>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: 14,
+                    flexWrap: 'wrap',
+                    color: '#747b72',
+                    fontSize: 13,
+                  }}
+                >
+                  <span>
+                    {typeLabels[item.feedback_type] || item.feedback_type}
+                  </span>
+
+                  {item.employee_name && (
+                    <span>{item.employee_name}</span>
+                  )}
+
+                  <span>
+                    {new Date(item.created_at).toLocaleString('ru-RU')}
+                  </span>
+                </div>
+
+                {item.assigned_operator_name && (
+                  <p style={{ fontSize: 13, color: '#747b72' }}>
+                    Ответственный: {item.assigned_operator_name}
+                  </p>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
+
+        {!loading && (
+          <button
+            type="button"
+            onClick={() => void loadFeedback()}
+            style={{
+              ...buttonStyle,
+              marginTop: 16,
+              background: '#eef2eb',
+              color: '#315d3b',
+            }}
+          >
+            Обновить список
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}

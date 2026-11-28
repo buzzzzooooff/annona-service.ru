@@ -1,0 +1,166 @@
+
+from collections import defaultdict
+from decimal import Decimal
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.utils import timezone
+
+from .models import Order, OrderItem, OrderStatusHistory
+
+
+@transaction.atomic
+def create_order(employee, menu, items, comment=''):
+    from employees.models import EmployeeProfile
+    from menus.models import MenuItem
+    from schedules.models import OfficeSchedule, ScheduleException
+
+    try:
+        profile = EmployeeProfile.objects.select_related(
+            'organization', 'office'
+        ).get(user=employee)
+    except EmployeeProfile.DoesNotExist:
+        raise ValidationError('Профиль сотрудника не найден.')
+
+    menu = menu.__class__.objects.select_for_update().get(pk=menu.pk)
+
+    if menu.organization_id != profile.organization_id:
+        raise ValidationError('Это меню недоступно вашей организации.')
+
+    if not menu.is_published:
+        raise ValidationError('Меню ещё не опубликовано.')
+
+    office = profile.office
+    today = timezone.localdate()
+
+    if menu.date != today:
+        raise ValidationError('Можно заказать только меню на сегодня.')
+
+    exception = ScheduleException.objects.filter(
+        office=office, date=today
+    ).first()
+
+    if exception:
+        if not exception.is_working_day:
+            raise ValidationError('Сегодня офис не принимает заказы.')
+        open_time = exception.order_open_time
+        close_time = exception.order_close_time
+    else:
+        schedule = OfficeSchedule.objects.filter(
+            office=office, weekday=today.weekday()
+        ).first()
+
+        if not schedule or not schedule.is_working_day:
+            raise ValidationError('Сегодня нерабочий день.')
+
+        open_time = schedule.order_open_time
+        close_time = schedule.order_close_time
+
+    if not open_time or not close_time:
+        raise ValidationError('Расписание заказов не настроено.')
+
+    local_now = timezone.localtime(timezone.now())
+    current_time = local_now.time().replace(tzinfo=None)
+
+    if current_time < open_time or current_time >= close_time:
+        raise ValidationError('Сейчас приём заказов закрыт.')
+
+    if Order.objects.filter(employee=employee, order_date=today).exists():
+        raise ValidationError('Вы уже оформили заказ на сегодня.')
+
+    if not items:
+        raise ValidationError('Корзина пуста.')
+
+    quantities = defaultdict(int)
+
+    for item in items:
+        try:
+            menu_item_id = int(item['menu_item_id'])
+            quantity = int(item['quantity'])
+        except (KeyError, TypeError, ValueError):
+            raise ValidationError('Некорректная позиция заказа.')
+
+        if menu_item_id < 1 or quantity < 1:
+            raise ValidationError('Некорректное количество или блюдо.')
+
+        quantities[menu_item_id] += quantity
+
+    menu_items = MenuItem.objects.select_for_update().select_related(
+        'menu',
+        'organization_product__product',
+    ).filter(
+        pk__in=quantities.keys(),
+        menu=menu,
+    )
+
+    menu_items_by_id = {item.pk: item for item in menu_items}
+
+    if len(menu_items_by_id) != len(quantities):
+        raise ValidationError('Одно или несколько блюд не найдены в меню.')
+
+    total = Decimal('0.00')
+    prepared_items = []
+
+    for menu_item_id, quantity in quantities.items():
+        menu_item = menu_items_by_id[menu_item_id]
+        organization_product = menu_item.organization_product
+        product = organization_product.product
+
+        if organization_product.organization_id != profile.organization_id:
+            raise ValidationError('Блюдо не принадлежит вашей организации.')
+
+        if not menu_item.is_available:
+            raise ValidationError(f'{product.name} недоступно.')
+
+        if not organization_product.is_available or not product.is_active:
+            raise ValidationError(f'{product.name} временно отключено.')
+
+        if (
+            menu_item.stock_quantity is not None
+            and menu_item.stock_quantity < quantity
+        ):
+            raise ValidationError(f'Недостаточно порций: {product.name}.')
+
+        total += menu_item.price * quantity
+
+        prepared_items.append({
+            'menu_item': menu_item,
+            'quantity': quantity,
+            'price': menu_item.price,
+            'product_name': product.name,
+        })
+
+    order = Order.objects.create(
+        employee=employee,
+        organization=profile.organization,
+        office=office,
+        menu=menu,
+        order_date=today,
+        total_amount=total,
+        comment=comment,
+    )
+
+    for item in prepared_items:
+        OrderItem.objects.create(
+            order=order,
+            menu_item=item['menu_item'],
+            product_name=item['product_name'],
+            price=item['price'],
+            quantity=item['quantity'],
+        )
+
+        menu_item = item['menu_item']
+
+        if menu_item.stock_quantity is not None:
+            menu_item.stock_quantity -= item['quantity']
+            menu_item.save(update_fields=['stock_quantity'])
+
+    OrderStatusHistory.objects.create(
+        order=order,
+        old_status='',
+        new_status=Order.Status.NEW,
+        changed_by=employee,
+        comment='Заказ создан.',
+    )
+
+    return order

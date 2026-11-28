@@ -1,0 +1,275 @@
+.feedback-page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.feedback-header h1 {
+  margin: 8px 0;
+  font-size: 30px;
+}
+
+.feedback-header p {
+  margin: 0;
+  color: #737b72;
+}
+
+.feedback-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 370px) minmax(0, 1fr);
+  align-items: start;
+  gap: 22px;
+}
+
+.feedback-form,
+.feedback-card {
+  padding: 20px;
+  border: 1px solid #e6eae4;
+  border-radius: 14px;
+  background: white;
+}
+
+.feedback-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.feedback-form h2,
+.feedback-history h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.feedback-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.feedback-form input,
+.feedback-form select,
+.feedback-form textarea,
+.feedback-reply textarea {
+  width: 100%;
+  padding: 11px;
+  border: 1px solid #dfe5dd;
+  border-radius: 9px;
+  background: white;
+  font: inherit;
+  font-size: 14px;
+}
+
+.feedback-form textarea,
+.feedback-reply textarea {
+  resize: vertical;
+}
+
+.feedback-form button,
+.feedback-reply button {
+  padding: 11px 15px;
+  border: 0;
+  border-radius: 9px;
+  background: #315c43;
+  color: white;
+  font-weight: 600;
+}
+
+.feedback-form button:disabled,
+.feedback-reply button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.feedback-history {
+  min-width: 0;
+}
+
+.feedback-history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.feedback-history-heading div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.feedback-history-heading span {
+  color: #7a8278;
+  font-size: 13px;
+}
+
+.feedback-history-heading button {
+  width: 36px;
+  height: 36px;
+  border: 1px solid #dfe5dd;
+  border-radius: 9px;
+  background: white;
+  font-size: 18px;
+}
+
+.feedback-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.feedback-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.feedback-type,
+.feedback-status {
+  padding: 6px 10px;
+  border-radius: 20px;
+  background: #edf1eb;
+  color: #52634f;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.feedback-status.new {
+  background: #edf1f7;
+  color: #526c85;
+}
+
+.feedback-status.in_progress {
+  background: #fff4df;
+  color: #92641d;
+}
+
+.feedback-status.waiting {
+  background: #f2edfa;
+  color: #71549a;
+}
+
+.feedback-status.resolved {
+  background: #e7f3e8;
+  color: #315c43;
+}
+
+.feedback-status.closed {
+  background: #f0f0f0;
+  color: #666;
+}
+
+.feedback-card h3 {
+  margin: 15px 0 8px;
+  font-size: 17px;
+}
+
+.feedback-message {
+  color: #5f685e;
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.feedback-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 15px;
+  color: #858d83;
+  font-size: 12px;
+}
+
+.feedback-comments {
+  margin-top: 18px;
+  padding-top: 15px;
+  border-top: 1px solid #edf0eb;
+}
+
+.feedback-comments h4 {
+  margin: 0 0 12px;
+}
+
+.feedback-comment {
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #f6f8f5;
+}
+
+.feedback-comment > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.feedback-comment span {
+  color: #858d83;
+}
+
+.feedback-comment p {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.feedback-reply {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 9px;
+  margin-top: 14px;
+}
+
+.feedback-reply button {
+  min-width: 110px;
+}
+
+.feedback-assigned {
+  margin-top: 12px;
+  color: #737b72;
+  font-size: 12px;
+}
+
+.feedback-empty {
+  padding: 30px 20px;
+  border: 1px solid #e6eae4;
+  border-radius: 14px;
+  background: white;
+  color: #737b72;
+  text-align: center;
+}
+
+.feedback-empty strong {
+  color: #20251f;
+}
+
+.feedback-empty p {
+  font-size: 13px;
+}
+
+.feedback-alert {
+  padding: 13px 16px;
+  border-radius: 10px;
+}
+
+.feedback-alert.error {
+  background: #fff0ed;
+  color: #a33e2c;
+}
+
+.feedback-alert.success {
+  background: #edf6ee;
+  color: #315c43;
+}
+
+@media (max-width: 900px) {
+  .feedback-layout {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,35 @@
+from rest_framework import serializers
+
+from .models import OfficeSchedule, ScheduleException
+
+
+class OfficeScheduleSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OfficeSchedule
+        fields = "__all__"
+        read_only_fields = ("id",)
+
+
+class ScheduleExceptionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ScheduleException
+        fields = "__all__"
+        read_only_fields = ("id",)
+
+
+class EffectiveScheduleSerializer(serializers.Serializer):
+    office_id = serializers.IntegerField()
+    date = serializers.DateField()
+    is_working_day = serializers.BooleanField()
+    order_open_time = serializers.TimeField(
+        allow_null=True,
+    )
+    order_close_time = serializers.TimeField(
+        allow_null=True,
+    )
+    planned_delivery_time = serializers.TimeField(
+        allow_null=True,
+    )
+    source = serializers.ChoiceField(
+        choices=("weekly_schedule", "exception", "none"),
+    )

@@ -1,0 +1,238 @@
+
+from django.db.models import Prefetch
+from django.shortcuts import get_object_or_404
+
+from rest_framework import generics
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from employees.models import EmployeeProfile, KitchenOperatorProfile
+from organizations.models import Kitchen
+
+from .models import Menu, MenuItem
+from .serializers import MenuSerializer, MenuItemWriteSerializer
+
+
+class MenuListView(generics.ListAPIView):
+    serializer_class = MenuSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        queryset = Menu.objects.prefetch_related(
+            'items__organization_product__product__category'
+        ).all()
+
+        user = self.request.user
+
+        if user.role == 'employee':
+            profile = get_object_or_404(EmployeeProfile, user=user)
+            queryset = queryset.filter(
+                organization=profile.organization,
+                is_published=True,
+            )
+        elif user.role == 'operator':
+            profile = get_object_or_404(
+                KitchenOperatorProfile,
+                user=user,
+            )
+            queryset = queryset.filter(
+                organization__in=profile.kitchen.organizations.all(),
+            )
+        elif user.role != 'superadmin':
+            return queryset.none()
+
+        organization_id = self.request.query_params.get('organization')
+        date = self.request.query_params.get('date')
+
+        if organization_id:
+            queryset = queryset.filter(organization_id=organization_id)
+
+        if date:
+            queryset = queryset.filter(date=date)
+
+        return queryset.order_by('-date')
+
+
+class MenuCreateView(generics.CreateAPIView):
+    serializer_class = MenuSerializer
+    permission_classes = [IsAuthenticated]
+
+    def perform_create(self, serializer):
+        if self.request.user.role not in ('operator', 'superadmin'):
+            raise PermissionDenied('Недостаточно прав.')
+
+        organization = serializer.validated_data['organization']
+
+        if not organization.is_active:
+            raise PermissionDenied(
+                'Нельзя создавать меню для неактивной организации.'
+            )
+
+        if self.request.user.role == 'operator':
+            profile = get_object_or_404(
+                KitchenOperatorProfile,
+                user=self.request.user,
+            )
+            if not profile.kitchen.is_active:
+                raise PermissionDenied('Кухня временно отключена.')
+
+            if not profile.kitchen.organizations.filter(
+                pk=organization.pk
+            ).exists():
+                raise PermissionDenied('Нет доступа к организации.')
+
+        serializer.save()
+
+
+class MenuDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = MenuSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = Menu.objects.prefetch_related(
+        'items__organization_product__product__category'
+    )
+
+    def check_object_permissions(self, request, obj):
+        super().check_object_permissions(request, obj)
+
+        if request.user.role == 'superadmin':
+            return
+
+        if request.user.role != 'operator':
+            raise PermissionDenied('Недостаточно прав.')
+
+        profile = get_object_or_404(
+            KitchenOperatorProfile,
+            user=request.user,
+        )
+
+        if not profile.kitchen.organizations.filter(
+            pk=obj.organization_id
+        ).exists():
+            raise PermissionDenied('Нет доступа к меню.')
+
+    def perform_update(self, serializer):
+        if serializer.instance.is_published:
+            raise PermissionDenied(
+                'Опубликованное меню нельзя редактировать.'
+            )
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if instance.is_published:
+            raise PermissionDenied(
+                'Опубликованное меню нельзя удалить.'
+            )
+        instance.delete()
+
+
+class MenuPublishView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        if request.user.role not in ('operator', 'superadmin'):
+            raise PermissionDenied('Недостаточно прав.')
+
+        menu = get_object_or_404(Menu, pk=pk)
+
+        if not menu.organization.is_active:
+            raise PermissionDenied(
+                'Нельзя публиковать меню неактивной организации.'
+            )
+
+        if request.user.role == 'operator':
+            profile = get_object_or_404(
+                KitchenOperatorProfile,
+                user=request.user,
+            )
+            if not profile.kitchen.is_active:
+                raise PermissionDenied('Кухня временно отключена.')
+
+            if not profile.kitchen.organizations.filter(
+                pk=menu.organization_id
+            ).exists():
+                raise PermissionDenied('Нет доступа к меню.')
+
+        if not menu.items.exists():
+            return Response(
+                {'detail': 'Нельзя опубликовать пустое меню.'},
+                status=400,
+            )
+
+        menu.is_published = True
+        menu.save(update_fields=['is_published'])
+
+        return Response(MenuSerializer(menu).data)
+
+
+class MenuItemCreateView(generics.CreateAPIView):
+    serializer_class = MenuItemWriteSerializer
+    permission_classes = [IsAuthenticated]
+
+    def perform_create(self, serializer):
+        if self.request.user.role not in ('operator', 'superadmin'):
+            raise PermissionDenied('Недостаточно прав.')
+
+        menu = serializer.validated_data['menu']
+
+        if not menu.organization.is_active:
+            raise PermissionDenied(
+                'Нельзя добавлять блюда в меню неактивной организации.'
+            )
+
+        if menu.is_published:
+            raise PermissionDenied('Меню уже опубликовано.')
+
+        if self.request.user.role == 'operator':
+            profile = get_object_or_404(
+                KitchenOperatorProfile,
+                user=self.request.user,
+            )
+            if not profile.kitchen.is_active:
+                raise PermissionDenied('Кухня временно отключена.')
+
+            if not profile.kitchen.organizations.filter(
+                pk=menu.organization_id
+            ).exists():
+                raise PermissionDenied('Нет доступа к меню.')
+
+        serializer.save()
+
+
+class MenuItemDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = MenuItemWriteSerializer
+    permission_classes = [IsAuthenticated]
+    queryset = MenuItem.objects.select_related(
+        'menu',
+        'menu__organization',
+    )
+
+    def check_object_permissions(self, request, obj):
+        super().check_object_permissions(request, obj)
+
+        if request.user.role == 'superadmin':
+            return
+
+        if request.user.role != 'operator':
+            raise PermissionDenied('Недостаточно прав.')
+
+        profile = get_object_or_404(
+            KitchenOperatorProfile,
+            user=request.user,
+        )
+
+        if not profile.kitchen.organizations.filter(
+            pk=obj.menu.organization_id
+        ).exists():
+            raise PermissionDenied('Нет доступа к позиции меню.')
+
+    def perform_update(self, serializer):
+        if serializer.instance.menu.is_published:
+            raise PermissionDenied('Опубликованное меню нельзя менять.')
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if instance.menu.is_published:
+            raise PermissionDenied('Опубликованное меню нельзя менять.')
+        instance.delete()

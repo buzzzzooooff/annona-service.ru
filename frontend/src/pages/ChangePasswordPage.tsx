@@ -1,0 +1,133 @@
+
+import { useState, type FormEvent } from 'react';
+import { Navigate, useNavigate } from 'react-router-dom';
+import { LockKeyhole } from 'lucide-react';
+import axios from 'axios';
+import { api } from '../api';
+import { useAuth } from '../auth';
+
+export default function ChangePasswordPage() {
+  const { user, loading, refreshUser } = useAuth();
+  const navigate = useNavigate();
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  if (loading) {
+    return <div className="loading-screen">Загрузка...</div>;
+  }
+
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (!user.is_first_login) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError('');
+
+    if (newPassword.length < 8) {
+      setError('Новый пароль должен содержать не менее 8 символов.');
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      setError('Новые пароли не совпадают.');
+      return;
+    }
+
+    setSubmitting(true);
+
+    try {
+      await api.post('/auth/change-password/', {
+        current_password: currentPassword,
+        new_password: newPassword,
+        new_password_confirm: confirmPassword,
+      });
+
+      await refreshUser();
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      if (axios.isAxiosError(err)) {
+        const data = err.response?.data;
+        setError(
+          data?.detail ||
+          data?.current_password?.[0] ||
+          data?.new_password?.[0] ||
+          'Не удалось изменить пароль. Проверьте введённые данные.',
+        );
+      } else {
+        setError('Произошла ошибка. Попробуйте ещё раз.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <main className="login-page">
+      <section className="login-card">
+        <div className="brand-mark">
+          <LockKeyhole size={30} />
+        </div>
+
+        <div className="login-heading">
+          <h1>Создайте новый пароль</h1>
+          <p>
+            Перед началом работы необходимо изменить временный пароль.
+          </p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="login-form">
+          <label htmlFor="current-password">Текущий пароль</label>
+          <input
+            id="current-password"
+            type="password"
+            autoComplete="current-password"
+            value={currentPassword}
+            onChange={(event) => setCurrentPassword(event.target.value)}
+            required
+          />
+
+          <label htmlFor="new-password">Новый пароль</label>
+          <input
+            id="new-password"
+            type="password"
+            autoComplete="new-password"
+            value={newPassword}
+            onChange={(event) => setNewPassword(event.target.value)}
+            required
+            minLength={8}
+          />
+
+          <label htmlFor="confirm-password">Повторите новый пароль</label>
+          <input
+            id="confirm-password"
+            type="password"
+            autoComplete="new-password"
+            value={confirmPassword}
+            onChange={(event) => setConfirmPassword(event.target.value)}
+            required
+            minLength={8}
+          />
+
+          {error && <div className="form-error">{error}</div>}
+
+          <button
+            className="primary-button login-submit"
+            type="submit"
+            disabled={submitting}
+          >
+            {submitting ? 'Сохранение...' : 'Сохранить пароль'}
+          </button>
+        </form>
+      </section>
+    </main>
+  );
+}

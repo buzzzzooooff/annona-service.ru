@@ -1,0 +1,10 @@
+asgiref==3.13.0
+charset-normalizer==3.5.2
+Django==5.2.19
+djangorestframework==3.18.3
+et_xmlfile==2.0.0
+openpyxl==3.1.5
+pillow==13.0.0
+reportlab==5.1.0
+sqlparse==0.6.1
+tzdata==2026.6

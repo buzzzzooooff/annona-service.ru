@@ -1,0 +1,107 @@
+from django.core.validators import MinValueValidator
+from django.db import models
+
+
+class Menu(models.Model):
+    organization = models.ForeignKey(
+        'organizations.Organization',
+        on_delete=models.PROTECT,
+        related_name='menus',
+        verbose_name='Организация'
+    )
+
+    date = models.DateField(
+        verbose_name='Дата меню'
+    )
+
+    title = models.CharField(
+        max_length=255,
+        blank=True,
+        verbose_name='Название меню'
+    )
+
+    is_published = models.BooleanField(
+        default=False,
+        verbose_name='Опубликовано'
+    )
+
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name='Дата создания'
+    )
+
+    class Meta:
+        verbose_name = 'Меню'
+        verbose_name_plural = 'Меню'
+        ordering = ['-date']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['organization', 'date'],
+                name='unique_menu_per_org_date'
+            )
+        ]
+
+    def __str__(self):
+        return f'{self.organization.name} — {self.date}'
+
+
+class MenuItem(models.Model):
+    menu = models.ForeignKey(
+        Menu,
+        on_delete=models.CASCADE,
+        related_name='items',
+        verbose_name='Меню'
+    )
+
+    organization_product = models.ForeignKey(
+        'catalog.OrganizationProduct',
+        on_delete=models.PROTECT,
+        related_name='menu_items',
+        verbose_name='Блюдо организации'
+    )
+
+    price = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        validators=[MinValueValidator(0)],
+        verbose_name='Цена в меню'
+    )
+
+    stock_quantity = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        verbose_name='Количество порций (пусто — без ограничения)'
+    )
+
+    is_available = models.BooleanField(
+        default=True,
+        verbose_name='Доступно для заказа'
+    )
+
+    class Meta:
+        verbose_name = 'Позиция меню'
+        verbose_name_plural = 'Позиции меню'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['menu', 'organization_product'],
+                name='unique_product_in_menu'
+            )
+        ]
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        super().clean()
+
+        if (
+            self.menu_id
+            and self.organization_product_id
+            and self.menu.organization_id
+            != self.organization_product.organization_id
+        ):
+            raise ValidationError(
+                'Блюдо не принадлежит организации этого меню.'
+            )
+
+    def __str__(self):
+        return f'{self.organization_product.product.name} — {self.menu.date}'
