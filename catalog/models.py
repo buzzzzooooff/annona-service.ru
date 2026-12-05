@@ -44,6 +44,12 @@ class Product(models.Model):
         verbose_name='Вес (граммы)'
     )
 
+    energy_kcal = models.PositiveIntegerField(
+        null=True, blank=True, verbose_name='Энергетическая ценность, ккал'
+    )
+
+    is_halal = models.BooleanField(default=False, verbose_name='Халяль')
+
     ingredients = models.TextField(
         blank=True,
         verbose_name='Состав'
@@ -96,6 +102,11 @@ class OrganizationProduct(models.Model):
         verbose_name='Блюдо'
     )
 
+    office = models.ForeignKey(
+        'organizations.Office', on_delete=models.PROTECT,
+        null=True, blank=True, related_name='catalog_prices',
+    )
+
     price = models.DecimalField(
         max_digits=10,
         decimal_places=2,
@@ -114,8 +125,10 @@ class OrganizationProduct(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=['organization', 'product'],
+                condition=models.Q(office__isnull=True),
                 name='unique_product_per_organization'
-            )
+            ),
+            models.UniqueConstraint(fields=['office', 'product'], name='unique_product_per_office'),
         ]
 
     def __str__(self):

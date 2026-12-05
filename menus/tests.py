@@ -93,7 +93,7 @@ class MenuAccessSecurityTests(APITestCase):
             stock_quantity=20,
         )
 
-    def test_operator_can_change_price_stock_and_availability(self):
+    def test_operator_cannot_change_price_stock_and_availability(self):
         self.client.force_authenticate(self.operator)
         response = self.client.patch(
             f'/api/menus/items/{self.item.pk}/',
@@ -104,11 +104,11 @@ class MenuAccessSecurityTests(APITestCase):
             },
             format='json',
         )
-        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN, response.data)
         self.item.refresh_from_db()
-        self.assertEqual(self.item.price, Decimal('125.00'))
-        self.assertEqual(self.item.stock_quantity, 12)
-        self.assertFalse(self.item.is_available)
+        self.assertEqual(self.item.price, Decimal('110.00'))
+        self.assertEqual(self.item.stock_quantity, 20)
+        self.assertTrue(self.item.is_available)
 
     def test_operator_cannot_reassign_existing_item(self):
         self.client.force_authenticate(self.operator)
@@ -121,14 +121,14 @@ class MenuAccessSecurityTests(APITestCase):
             },
             format='json',
         )
-        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN, response.data)
         self.item.refresh_from_db()
         self.assertEqual(self.item.menu_id, self.menu_a.pk)
         self.assertEqual(
             self.item.organization_product_id,
             self.org_product_a.pk,
         )
-        self.assertEqual(self.item.price, Decimal('130.00'))
+        self.assertEqual(self.item.price, Decimal('110.00'))
 
     def test_operator_cannot_reassign_menu_organization(self):
         self.client.force_authenticate(self.operator)
@@ -140,10 +140,10 @@ class MenuAccessSecurityTests(APITestCase):
             },
             format='json',
         )
-        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN, response.data)
         self.menu_a.refresh_from_db()
         self.assertEqual(self.menu_a.organization_id, self.org_a.pk)
-        self.assertEqual(self.menu_a.title, 'Новое название')
+        self.assertEqual(self.menu_a.title, 'Меню А')
 
     def test_superadmin_can_reassign_menu_organization(self):
         self.client.force_authenticate(self.superadmin)
@@ -174,7 +174,7 @@ class MenuAccessSecurityTests(APITestCase):
             self.org_product_b.pk,
         )
 
-    def test_operator_can_create_menu_in_own_kitchen_organization(self):
+    def test_operator_cannot_create_menu_in_own_kitchen(self):
         self.client.force_authenticate(self.operator)
         response = self.client.post(
             '/api/menus/create/',
@@ -187,7 +187,7 @@ class MenuAccessSecurityTests(APITestCase):
         )
         self.assertEqual(
             response.status_code,
-            status.HTTP_201_CREATED,
+            status.HTTP_403_FORBIDDEN,
             response.data,
         )
 
@@ -269,7 +269,7 @@ class MenuAccessSecurityTests(APITestCase):
         self.menu_a.refresh_from_db()
         self.assertFalse(self.menu_a.is_published)
 
-    def test_operator_can_create_item_in_own_kitchen_menu(self):
+    def test_operator_cannot_create_item_in_own_kitchen_menu(self):
         self.client.force_authenticate(self.operator)
         response = self.client.post(
             '/api/menus/items/',
@@ -284,10 +284,10 @@ class MenuAccessSecurityTests(APITestCase):
         )
         self.assertEqual(
             response.status_code,
-            status.HTTP_201_CREATED,
+            status.HTTP_403_FORBIDDEN,
             response.data,
         )
-        self.assertTrue(
+        self.assertFalse(
             MenuItem.objects.filter(
                 menu=self.menu_a2,
                 organization_product=self.org_product_a,

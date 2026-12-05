@@ -398,3 +398,24 @@ class ReportsAPITests(APITestCase):
             'PDF должен корректно разбивать большую таблицу на несколько страниц',
         )
 
+
+    def test_delivery_later_than_original_time_counts_as_delayed(self):
+        from datetime import timedelta
+        from deliveries.services import update_delivery_planned_arrival
+
+        _, office, _, _, _ = self.create_report_fixture()
+        delivery = Delivery.objects.get(office=office)
+        delivery.status = Delivery.Status.PLANNED
+        delivery.save(update_fields=['status'])
+        original = delivery.planned_arrival
+        self.client.force_authenticate(user=self.superadmin)
+        period = {'date_from': '2026-11-20', 'date_to': '2026-11-20'}
+
+        for hours, delayed in ((2, 1), (-1, 0), (0, 0)):
+            with self.subTest(hours=hours):
+                update_delivery_planned_arrival(delivery, original + timedelta(hours=hours))
+                response = self.client.get(reverse('report-overview'), period)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data['summary']['delayed_deliveries_count'], delayed)
+                self.assertEqual(response.data['kitchens'][0]['delayed_count'], delayed)
+                self.assertEqual(response.data['deliveries'][0]['is_delayed'], bool(delayed))

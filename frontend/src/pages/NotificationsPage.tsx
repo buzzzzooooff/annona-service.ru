@@ -6,7 +6,8 @@ type NotificationItem = {
   notification_type: string;
   title: string;
   message: string;
-  delivery: number;
+  delivery: number | null;
+  delivery_reference: string | null;
   created_at: string;
   read_at: string | null;
   is_read: boolean;
@@ -14,7 +15,7 @@ type NotificationItem = {
 
 const cardStyle = {
   background: '#fff',
-  border: '1px solid #e8ebe5',
+  border: '1px solid var(--border-cool)',
   borderRadius: 14,
   padding: 20,
   marginBottom: 12,
@@ -24,7 +25,7 @@ const buttonStyle = {
   border: 0,
   borderRadius: 9,
   padding: '10px 14px',
-  background: '#315d3b',
+  background: 'var(--accent)',
   color: '#fff',
   fontWeight: 600,
   cursor: 'pointer',
@@ -42,6 +43,7 @@ export default function NotificationsPage() {
       setError('');
       const response = await api.get<NotificationItem[]>('/notifications/');
       setNotifications(response.data);
+      window.dispatchEvent(new CustomEvent('annona-unread', { detail: response.data.filter((item) => !item.is_read).length }));
     } catch {
       setError('Не удалось загрузить уведомления. Попробуйте обновить страницу.');
     } finally {
@@ -51,6 +53,8 @@ export default function NotificationsPage() {
 
   useEffect(() => {
     void loadNotifications();
+    const timer = window.setInterval(() => { if (!document.hidden) void loadNotifications(); }, 20_000);
+    return () => window.clearInterval(timer);
   }, []);
 
   async function markAsRead(id: number) {
@@ -80,9 +84,9 @@ export default function NotificationsPage() {
   const unreadCount = notifications.filter((item) => !item.is_read).length;
 
   return (
-    <section style={{ color: '#20251f' }}>
+    <section style={{ color: 'var(--ink)' }}>
       <div className="welcome-block">
-        <span className="eyebrow">FOODOFFICE</span>
+        <span className="eyebrow">АННОНА СЕРВИС</span>
         <h1>Уведомления</h1>
         <p>Важные сообщения о состоянии ваших заказов и доставок.</p>
       </div>
@@ -95,7 +99,7 @@ export default function NotificationsPage() {
 
       {!loading && notifications.length > 0 && unreadCount > 0 && (
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
-          <span style={{ color: '#687168' }}>
+          <span style={{ color: 'var(--ink-muted)' }}>
             Непрочитанных уведомлений: <strong>{unreadCount}</strong>
           </span>
           <button type="button" style={buttonStyle} onClick={() => void markAllAsRead()} disabled={markingAll}>
@@ -110,7 +114,7 @@ export default function NotificationsPage() {
         <div style={{ ...cardStyle, textAlign: 'center', padding: 36 }}>
           <div style={{ fontSize: 30, marginBottom: 10 }}>🔔</div>
           <h2 style={{ margin: '0 0 8px' }}>Пока нет уведомлений</h2>
-          <p style={{ margin: 0, color: '#687168' }}>
+          <p style={{ margin: 0, color: 'var(--ink-muted)' }}>
             Здесь появятся сообщения, если изменится ситуация с вашей доставкой.
           </p>
         </div>
@@ -120,8 +124,8 @@ export default function NotificationsPage() {
             key={item.id}
             style={{
               ...cardStyle,
-              borderColor: item.is_read ? '#e8ebe5' : '#c8d9c8',
-              background: item.is_read ? '#fff' : '#f7fbf6',
+              borderColor: item.is_read ? 'var(--border-cool)' : '#c5d8f6',
+              background: item.is_read ? '#fff' : 'var(--surface-cool)',
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
@@ -129,14 +133,14 @@ export default function NotificationsPage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
                   <h2 style={{ margin: 0, fontSize: 17 }}>{item.title}</h2>
                   {!item.is_read && (
-                    <span style={{ borderRadius: 999, padding: '3px 8px', background: '#e5f1e4', color: '#315d3b', fontSize: 12, fontWeight: 700 }}>
+                    <span style={{ borderRadius: 999, padding: '3px 8px', background: 'var(--accent-soft)', color: 'var(--accent)', fontSize: 12, fontWeight: 700 }}>
                       Новое
                     </span>
                   )}
                 </div>
                 <p style={{ margin: '0 0 10px', lineHeight: 1.55 }}>{item.message}</p>
-                <span style={{ color: '#788078', fontSize: 13 }}>
-                  {new Date(item.created_at).toLocaleString('ru-RU')} · Доставка №{item.delivery}
+                <span style={{ color: '#61738c', fontSize: 13 }}>
+                  {new Date(item.created_at).toLocaleString('ru-RU')}{item.delivery_reference ? ` · ${item.delivery_reference}` : ''}
                 </span>
               </div>
               {!item.is_read && (

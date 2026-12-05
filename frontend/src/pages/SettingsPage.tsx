@@ -1,5 +1,9 @@
+import InlineConfirmation from '../components/InlineConfirmation';
+import { useOfficeScope } from '../officeScope';
+import DateField from '../components/DateField';
+import { useAuth } from '../auth';
 import { useEffect, useState, type FormEvent } from 'react';
-import { api } from '../api';
+import { api, getApiErrorMessage } from '../api';
 import {
   getDailyLimits,
   createDailyLimit,
@@ -20,7 +24,6 @@ import type {
   WeeklySchedule,
   ScheduleException,
   OfficeOption,
-  SettingsOrganization,
 } from '../types/settings';
 
 import './SettingsPage.css';
@@ -40,7 +43,6 @@ const weekdays = [
 const emptyWeeklyForm = {
   office: '',
   weekday: '0',
-  is_working_day: true,
   order_open_time: '08:00',
   order_close_time: '10:00',
   planned_delivery_time: '12:00',
@@ -50,7 +52,6 @@ const emptyExceptionForm = {
   office: '',
   date: '',
   exception_type: 'holiday' as ScheduleException['exception_type'],
-  is_working_day: false,
   order_open_time: '',
   order_close_time: '',
   planned_delivery_time: '',
@@ -58,18 +59,19 @@ const emptyExceptionForm = {
 };
 
 export default function SettingsPage() {
-  const [activeTab, setActiveTab] = useState<Tab>('limits');
+  const { user } = useAuth();
+  const admin = user?.role === 'superadmin';
+  const [activeTab, setActiveTab] = useState<Tab>(admin ? 'limits' : 'weekly');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const [organizations, setOrganizations] = useState<SettingsOrganization[]>([]);
   const [offices, setOffices] = useState<OfficeOption[]>([]);
   const [limits, setLimits] = useState<DailyLimit[]>([]);
   const [weeklySchedules, setWeeklySchedules] = useState<WeeklySchedule[]>([]);
   const [exceptions, setExceptions] = useState<ScheduleException[]>([]);
 
-  const [limitOrganization, setLimitOrganization] = useState('');
+  const [limitOffice, setLimitOffice] = useState('');
   const [limitAmount, setLimitAmount] = useState('');
 
   const [editingLimit, setEditingLimit] = useState<number | null>(null);
@@ -80,7 +82,10 @@ export default function SettingsPage() {
   const [exceptionForm, setExceptionForm] = useState(emptyExceptionForm);
   const [editingException, setEditingException] = useState<number | null>(null);
 
-  const [officeFilter, setOfficeFilter] = useState('');
+  const { officeId } = useOfficeScope();
+  const [localFilter, setOfficeFilter] = useState<string>();
+  const officeFilter = localFilter ?? officeId;
+  const [confirmation, setConfirmation] = useState<{ message: string; run: () => void }>();
 
   async function loadData() {
     setLoading(true);
@@ -88,26 +93,23 @@ export default function SettingsPage() {
 
     try {
       const [
-        organizationsResponse,
         officesResponse,
         limitsResponse,
         weeklyResponse,
         exceptionsResponse,
       ] = await Promise.all([
-        api.get('/organizations/'),
-        api.get('/organizations/offices/'),
-        getDailyLimits(),
+        api.get('/schedules/offices/'),
+        admin ? getDailyLimits() : [],
         getWeeklySchedules(),
         getScheduleExceptions(),
       ]);
 
-      setOrganizations(organizationsResponse.data);
       setOffices(officesResponse.data);
       setLimits(limitsResponse);
       setWeeklySchedules(weeklyResponse);
       setExceptions(exceptionsResponse);
-    } catch {
-      setError('Не удалось загрузить настройки. Проверь подключение к серверу и права доступа.');
+    } catch (error) {
+      setError(getApiErrorMessage(error, 'Не удалось загрузить настройки. Проверьте подключение к серверу и права доступа.'));
     } finally {
       setLoading(false);
     }
@@ -132,28 +134,23 @@ export default function SettingsPage() {
     try {
       if (editingLimit) {
         await updateDailyLimit(editingLimit, {
-          organization: Number(limitOrganization),
+          office: Number(limitOffice),
           amount: limitAmount,
         });
       } else {
         await createDailyLimit({
-          organization: Number(limitOrganization),
+          office: Number(limitOffice),
           amount: limitAmount,
           is_active: true,
         });
       }
 
       setEditingLimit(null);
-      setLimitOrganization('');
+      setLimitOffice('');
       setLimitAmount('');
       await loadData();
-    } catch (err: any) {
-      setError(
-        err.response?.data?.organization?.[0] ||
-        err.response?.data?.amount?.[0] ||
-        err.response?.data?.detail ||
-        'Не удалось сохранить дневной лимит.',
-      );
+    } catch (error) {
+      setError(getApiErrorMessage(error, 'Не удалось сохранить дневной лимит.'));
     } finally {
       setSaving(false);
     }
@@ -161,7 +158,7 @@ export default function SettingsPage() {
 
   function editLimit(limit: DailyLimit) {
     setEditingLimit(limit.id);
-    setLimitOrganization(String(limit.organization));
+    setLimitOffice(String(limit.office));
     setLimitAmount(limit.amount);
   }
 
@@ -171,19 +168,18 @@ export default function SettingsPage() {
         is_active: !limit.is_active,
       });
       await loadData();
-    } catch {
-      setError('Не удалось изменить статус дневного лимита.');
+    } catch (error) {
+      setError(getApiErrorMessage(error, 'Не удалось изменить статус дневного лимита.'));
     }
   }
 
   async function removeLimit(id: number) {
-    if (!window.confirm('Отключить этот дневной лимит?')) return;
 
     try {
       await deleteDailyLimit(id);
       await loadData();
-    } catch {
-      setError('Не удалось отключить дневной лимит.');
+    } catch (error) {
+      setError(getApiErrorMessage(error, 'Не удалось отключить дневной лимит.'));
     }
   }
 
@@ -195,21 +191,20 @@ export default function SettingsPage() {
     const data: Omit<WeeklySchedule, 'id'> = {
       office: Number(weeklyForm.office),
       weekday: Number(weeklyForm.weekday),
-      is_working_day: weeklyForm.is_working_day,
-      order_open_time: weeklyForm.is_working_day
-        ? weeklyForm.order_open_time
-        : null,
-      order_close_time: weeklyForm.is_working_day
-        ? weeklyForm.order_close_time
-        : null,
-      planned_delivery_time: weeklyForm.is_working_day
-        ? weeklyForm.planned_delivery_time
-        : null,
+      is_working_day: true,
+      order_open_time: weeklyForm.order_open_time,
+      order_close_time: weeklyForm.order_close_time,
+      planned_delivery_time: weeklyForm.planned_delivery_time,
     };
 
     try {
-      if (editingWeekly) {
-        await updateWeeklySchedule(editingWeekly, data);
+      const existing = weeklySchedules.find(
+        (item) => item.office === data.office && item.weekday === data.weekday,
+      );
+      const scheduleId = editingWeekly ?? existing?.id;
+
+      if (scheduleId) {
+        await updateWeeklySchedule(scheduleId, data);
       } else {
         await createWeeklySchedule(data);
       }
@@ -217,11 +212,8 @@ export default function SettingsPage() {
       setWeeklyForm(emptyWeeklyForm);
       setEditingWeekly(null);
       await loadData();
-    } catch (err: any) {
-      setError(
-        err.response?.data?.detail ||
-        'Не удалось сохранить расписание. Возможно, для этого офиса и дня недели оно уже существует.',
-      );
+    } catch (error) {
+      setError(getApiErrorMessage(error, 'Не удалось сохранить расписание.'));
     } finally {
       setSaving(false);
     }
@@ -232,7 +224,6 @@ export default function SettingsPage() {
     setWeeklyForm({
       office: String(item.office),
       weekday: String(item.weekday),
-      is_working_day: item.is_working_day,
       order_open_time: item.order_open_time || '08:00',
       order_close_time: item.order_close_time || '10:00',
       planned_delivery_time: item.planned_delivery_time || '12:00',
@@ -240,13 +231,12 @@ export default function SettingsPage() {
   }
 
   async function removeWeekly(id: number) {
-    if (!window.confirm('Удалить запись расписания?')) return;
 
     try {
       await deleteWeeklySchedule(id);
       await loadData();
-    } catch {
-      setError('Не удалось удалить запись расписания.');
+    } catch (error) {
+      setError(getApiErrorMessage(error, 'Не удалось удалить запись расписания.'));
     }
   }
 
@@ -259,16 +249,10 @@ export default function SettingsPage() {
       office: Number(exceptionForm.office),
       date: exceptionForm.date,
       exception_type: exceptionForm.exception_type,
-      is_working_day: exceptionForm.is_working_day,
-      order_open_time: exceptionForm.is_working_day
-        ? exceptionForm.order_open_time || null
-        : null,
-      order_close_time: exceptionForm.is_working_day
-        ? exceptionForm.order_close_time || null
-        : null,
-      planned_delivery_time: exceptionForm.is_working_day
-        ? exceptionForm.planned_delivery_time || null
-        : null,
+      is_working_day: Boolean(exceptionForm.order_open_time || exceptionForm.order_close_time || exceptionForm.planned_delivery_time),
+      order_open_time: exceptionForm.order_open_time || null,
+      order_close_time: exceptionForm.order_close_time || null,
+      planned_delivery_time: exceptionForm.planned_delivery_time || null,
       comment: exceptionForm.comment,
     };
 
@@ -282,11 +266,8 @@ export default function SettingsPage() {
       setExceptionForm(emptyExceptionForm);
       setEditingException(null);
       await loadData();
-    } catch (err: any) {
-      setError(
-        err.response?.data?.detail ||
-        'Не удалось сохранить исключение. Проверь дату и выбранный офис.',
-      );
+    } catch (error) {
+      setError(getApiErrorMessage(error, 'Не удалось сохранить исключение.'));
     } finally {
       setSaving(false);
     }
@@ -298,22 +279,20 @@ export default function SettingsPage() {
       office: String(item.office),
       date: item.date,
       exception_type: item.exception_type,
-      is_working_day: item.is_working_day,
-      order_open_time: item.order_open_time || '',
-      order_close_time: item.order_close_time || '',
-      planned_delivery_time: item.planned_delivery_time || '',
+      order_open_time: item.is_working_day ? item.order_open_time?.slice(0, 5) ?? '' : '',
+      order_close_time: item.is_working_day ? item.order_close_time?.slice(0, 5) ?? '' : '',
+      planned_delivery_time: item.is_working_day ? item.planned_delivery_time?.slice(0, 5) ?? '' : '',
       comment: item.comment || '',
     });
   }
 
   async function removeException(id: number) {
-    if (!window.confirm('Удалить исключение из расписания?')) return;
 
     try {
       await deleteScheduleException(id);
       await loadData();
-    } catch {
-      setError('Не удалось удалить исключение.');
+    } catch (error) {
+      setError(getApiErrorMessage(error, 'Не удалось удалить исключение.'));
     }
   }
 
@@ -333,28 +312,29 @@ export default function SettingsPage() {
     <div className="settings-page">
       <div className="settings-header">
         <div>
-          <h1>Настройки</h1>
-          <p>Лимиты питания и расписание работы офисов</p>
+          <h1>{admin ? 'Настройки' : 'Окна заказа'}</h1>
+          <p>{admin ? 'Лимиты питания и расписание офисов' : 'Расписание приёма заказов и доставки по офисам'}</p>
         </div>
         <button className="settings-refresh" onClick={() => void loadData()}>
           Обновить
         </button>
       </div>
 
+      {confirmation && <InlineConfirmation message={confirmation.message} action="Подтвердить" cancel={() => setConfirmation(undefined)} confirm={() => { confirmation.run(); setConfirmation(undefined); }} />}
       {error && (
-        <div className="settings-error">
+        <div className="settings-error" role="alert">
           {error}
           <button onClick={() => setError('')}>×</button>
         </div>
       )}
 
       <div className="settings-tabs">
-        <button
+        {admin && <button
           className={activeTab === 'limits' ? 'active' : ''}
           onClick={() => setActiveTab('limits')}
         >
           Дневные лимиты
-        </button>
+        </button>}
         <button
           className={activeTab === 'weekly' ? 'active' : ''}
           onClick={() => setActiveTab('weekly')}
@@ -371,23 +351,23 @@ export default function SettingsPage() {
 
       {activeTab === 'limits' && (
         <section className="settings-section">
-          <h2>Дневные лимиты организаций</h2>
+          <h2>Дневные лимиты офисов</h2>
           <p className="settings-description">
-            Установи максимальную сумму питания на одного сотрудника в день.
+            Общий бюджет на заказы всех сотрудников офиса за день.
           </p>
 
           <form className="settings-form" onSubmit={handleLimitSubmit}>
             <label>
-              Организация
+              Офис
               <select
                 required
-                value={limitOrganization}
-                onChange={(event) => setLimitOrganization(event.target.value)}
+                value={limitOffice}
+                onChange={(event) => setLimitOffice(event.target.value)}
               >
-                <option value="">Выбери организацию</option>
-                {organizations.map((organization) => (
-                  <option key={organization.id} value={organization.id}>
-                    {organization.name}
+                <option value="">Выберите офис</option>
+                {offices.map((office) => (
+                  <option key={office.id} value={office.id}>
+                    {[office.organization_name, office.name].filter(Boolean).join(' — ')}
                   </option>
                 ))}
               </select>
@@ -420,7 +400,7 @@ export default function SettingsPage() {
                   className="secondary"
                   onClick={() => {
                     setEditingLimit(null);
-                    setLimitOrganization('');
+                    setLimitOffice('');
                     setLimitAmount('');
                   }}
                 >
@@ -435,10 +415,10 @@ export default function SettingsPage() {
               <p className="settings-empty">Дневные лимиты ещё не добавлены.</p>
             )}
 
-            {limits.map((limit) => (
+            {limits.filter((limit) => !officeFilter || String(limit.office) === officeFilter).map((limit) => (
               <div className="settings-list-item" key={limit.id}>
                 <div>
-                  <strong>{limit.organization_name}</strong>
+                  <strong>{limit.office_name}</strong>
                   <span>{Number(limit.amount).toLocaleString('ru-RU')} ₽ в день</span>
                   <small>{limit.is_active ? 'Активен' : 'Отключён'}</small>
                 </div>
@@ -449,7 +429,7 @@ export default function SettingsPage() {
                   </button>
                   <button
                     className="danger"
-                    onClick={() => void removeLimit(limit.id)}
+                    onClick={() => setConfirmation({ message: 'Отключить этот дневной лимит?', run: () => void removeLimit(limit.id) })}
                   >
                     Удалить
                   </button>
@@ -464,121 +444,108 @@ export default function SettingsPage() {
         <section className="settings-section">
           <h2>Недельное расписание офисов</h2>
           <p className="settings-description">
-            Настрой время открытия и закрытия заказов отдельно для каждого офиса.
+            {admin ? 'Настройте время открытия и закрытия заказов для каждого офиса.' : 'Время приёма заказов по офисам вашей кухни.'}
           </p>
 
-          <form className="settings-form" onSubmit={handleWeeklySubmit}>
-            <label>
-              Офис
-              <select
-                required
-                value={weeklyForm.office}
-                onChange={(event) =>
-                  setWeeklyForm({ ...weeklyForm, office: event.target.value })
-                }
-              >
-                <option value="">Выбери офис</option>
-                {offices.map((office) => (
-                  <option key={office.id} value={office.id}>
-                    {getOfficeName(office.id)}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label>
-              День недели
-              <select
-                value={weeklyForm.weekday}
-                onChange={(event) =>
-                  setWeeklyForm({ ...weeklyForm, weekday: event.target.value })
-                }
-              >
-                {weekdays.map((day, index) => (
-                  <option key={index} value={index}>{day}</option>
-                ))}
-              </select>
-            </label>
-
-            <label className="settings-checkbox">
-              <input
-                type="checkbox"
-                checked={weeklyForm.is_working_day}
-                onChange={(event) =>
-                  setWeeklyForm({
-                    ...weeklyForm,
-                    is_working_day: event.target.checked,
-                  })
-                }
-              />
-              Рабочий день
-            </label>
-
-            {weeklyForm.is_working_day && (
-              <div className="settings-time-grid">
-                <label>
-                  Открытие заказов
-                  <input
-                    type="time"
-                    required
-                    value={weeklyForm.order_open_time}
-                    onChange={(event) =>
-                      setWeeklyForm({
-                        ...weeklyForm,
-                        order_open_time: event.target.value,
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  Закрытие заказов
-                  <input
-                    type="time"
-                    required
-                    value={weeklyForm.order_close_time}
-                    onChange={(event) =>
-                      setWeeklyForm({
-                        ...weeklyForm,
-                        order_close_time: event.target.value,
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  Плановая доставка
-                  <input
-                    type="time"
-                    required
-                    value={weeklyForm.planned_delivery_time}
-                    onChange={(event) =>
-                      setWeeklyForm({
-                        ...weeklyForm,
-                        planned_delivery_time: event.target.value,
-                      })
-                    }
-                  />
-                </label>
-              </div>
-            )}
-
-            <div className="settings-form-actions">
-              <button type="submit" disabled={saving}>
-                {saving ? 'Сохранение...' : editingWeekly ? 'Сохранить' : 'Добавить расписание'}
-              </button>
-              {editingWeekly && (
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => {
-                    setEditingWeekly(null);
-                    setWeeklyForm(emptyWeeklyForm);
-                  }}
+          {admin && (
+            <form className="settings-form" onSubmit={handleWeeklySubmit}>
+              <label>
+                Офис
+                <select
+                  required
+                  value={weeklyForm.office}
+                  onChange={(event) =>
+                    setWeeklyForm({ ...weeklyForm, office: event.target.value })
+                  }
                 >
-                  Отмена
+                  <option value="">Выберите офис</option>
+                  {offices.map((office) => (
+                    <option key={office.id} value={office.id}>
+                      {getOfficeName(office.id)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label>
+                День недели
+                <select
+                  value={weeklyForm.weekday}
+                  onChange={(event) =>
+                    setWeeklyForm({ ...weeklyForm, weekday: event.target.value })
+                  }
+                >
+                  {weekdays.map((day, index) => (
+                    <option key={index} value={index}>{day}</option>
+                  ))}
+                </select>
+              </label>
+
+                <div className="settings-time-grid">
+                  <label>
+                    Открытие заказов
+                    <input
+                      type="time"
+                      required
+                      value={weeklyForm.order_open_time}
+                      onChange={(event) =>
+                        setWeeklyForm({
+                          ...weeklyForm,
+                          order_open_time: event.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Закрытие заказов
+                    <input
+                      type="time"
+                      required
+                      value={weeklyForm.order_close_time}
+                      onChange={(event) =>
+                        setWeeklyForm({
+                          ...weeklyForm,
+                          order_close_time: event.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    Плановая доставка
+                    <input
+                      type="time"
+                      required
+                      value={weeklyForm.planned_delivery_time}
+                      onChange={(event) =>
+                        setWeeklyForm({
+                          ...weeklyForm,
+                          planned_delivery_time: event.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+
+
+              <div className="settings-form-actions">
+                <button type="submit" disabled={saving}>
+                  {saving ? 'Сохранение...' : editingWeekly ? 'Сохранить' : 'Добавить расписание'}
                 </button>
-              )}
-            </div>
-          </form>
+                {editingWeekly && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      setEditingWeekly(null);
+                      setWeeklyForm(emptyWeeklyForm);
+                    }}
+                  >
+                    Отмена
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
 
           <label className="settings-filter">
             Фильтр по офису
@@ -611,15 +578,17 @@ export default function SettingsPage() {
                       : 'Нерабочий день'}
                   </small>
                 </div>
-                <div className="settings-item-actions">
-                  <button onClick={() => editWeekly(item)}>Изменить</button>
-                  <button
-                    className="danger"
-                    onClick={() => void removeWeekly(item.id)}
-                  >
-                    Удалить
-                  </button>
-                </div>
+                {admin && (
+                  <div className="settings-item-actions">
+                    <button onClick={() => editWeekly(item)}>Изменить</button>
+                    <button
+                      className="danger"
+                      onClick={() => setConfirmation({ message: 'Удалить запись расписания?', run: () => void removeWeekly(item.id) })}
+                    >
+                      Удалить
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -630,72 +599,53 @@ export default function SettingsPage() {
         <section className="settings-section">
           <h2>Исключения и праздничные дни</h2>
           <p className="settings-description">
-            Создавай выходные, праздники и особое расписание на конкретные даты.
+            {admin ? 'Добавьте выходные, праздники или особое расписание на выбранную дату.' : 'Особые дни и часы приёма заказов в офисах вашей кухни.'}
           </p>
 
-          <form className="settings-form" onSubmit={handleExceptionSubmit}>
-            <label>
-              Офис
-              <select
-                required
-                value={exceptionForm.office}
-                onChange={(event) =>
-                  setExceptionForm({ ...exceptionForm, office: event.target.value })
-                }
-              >
-                <option value="">Выбери офис</option>
-                {offices.map((office) => (
-                  <option key={office.id} value={office.id}>
-                    {getOfficeName(office.id)}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {admin && (
+            <form className="settings-form" onSubmit={handleExceptionSubmit}>
+              <label>
+                Офис
+                <select
+                  required
+                  value={exceptionForm.office}
+                  onChange={(event) =>
+                    setExceptionForm({ ...exceptionForm, office: event.target.value })
+                  }
+                >
+                  <option value="">Выберите офис</option>
+                  {offices.map((office) => (
+                    <option key={office.id} value={office.id}>
+                      {getOfficeName(office.id)}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-            <label>
-              Дата
-              <input
-                type="date"
-                required
-                value={exceptionForm.date}
-                onChange={(event) =>
-                  setExceptionForm({ ...exceptionForm, date: event.target.value })
-                }
-              />
-            </label>
+              <DateField label="Дата" value={exceptionForm.date} required
+                onChange={(date) => setExceptionForm({ ...exceptionForm, date })} />
 
-            <label>
-              Тип исключения
-              <select
-                value={exceptionForm.exception_type}
-                onChange={(event) =>
-                  setExceptionForm({
-                    ...exceptionForm,
-                    exception_type: event.target.value as ScheduleException['exception_type'],
-                  })
-                }
-              >
-                <option value="holiday">Праздник</option>
-                <option value="day_off">Выходной</option>
-                <option value="special">Особое расписание</option>
-              </select>
-            </label>
+              <label>
+                Тип исключения
+                <select
+                  value={exceptionForm.exception_type}
+                  onChange={(event) =>
+                    setExceptionForm({
+                      ...exceptionForm,
+                      exception_type: event.target.value as ScheduleException['exception_type'],
+                    })
+                  }
+                >
+                  <option value="holiday">Праздник</option>
+                  <option value="day_off">Выходной</option>
+                  <option value="special">Особое расписание</option>
+                </select>
+              </label>
 
-            <label className="settings-checkbox">
-              <input
-                type="checkbox"
-                checked={exceptionForm.is_working_day}
-                onChange={(event) =>
-                  setExceptionForm({
-                    ...exceptionForm,
-                    is_working_day: event.target.checked,
-                  })
-                }
-              />
-              В этот день офис работает
-            </label>
+              <p className="settings-description">
+                Для рабочего дня укажите время приёма заказов и доставки. Оставьте все поля времени пустыми для нерабочего дня.
+              </p>
 
-            {exceptionForm.is_working_day && (
               <div className="settings-time-grid">
                 <label>
                   Открытие заказов
@@ -737,38 +687,38 @@ export default function SettingsPage() {
                   />
                 </label>
               </div>
-            )}
 
-            <label>
-              Комментарий
-              <input
-                type="text"
-                value={exceptionForm.comment}
-                onChange={(event) =>
-                  setExceptionForm({ ...exceptionForm, comment: event.target.value })
-                }
-                placeholder="Например, праздничный день"
-              />
-            </label>
+              <label>
+                Комментарий
+                <input
+                  type="text"
+                  value={exceptionForm.comment}
+                  onChange={(event) =>
+                    setExceptionForm({ ...exceptionForm, comment: event.target.value })
+                  }
+                  placeholder="Например, праздничный день"
+                />
+              </label>
 
-            <div className="settings-form-actions">
-              <button type="submit" disabled={saving}>
-                {saving ? 'Сохранение...' : editingException ? 'Сохранить' : 'Добавить исключение'}
-              </button>
-              {editingException && (
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => {
-                    setEditingException(null);
-                    setExceptionForm(emptyExceptionForm);
-                  }}
-                >
-                  Отмена
+              <div className="settings-form-actions">
+                <button type="submit" disabled={saving}>
+                  {saving ? 'Сохранение...' : editingException ? 'Сохранить' : 'Добавить исключение'}
                 </button>
-              )}
-            </div>
-          </form>
+                {editingException && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      setEditingException(null);
+                      setExceptionForm(emptyExceptionForm);
+                    }}
+                  >
+                    Отмена
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
 
           <label className="settings-filter">
             Фильтр по офису
@@ -810,15 +760,17 @@ export default function SettingsPage() {
                     {item.comment ? ` · ${item.comment}` : ''}
                   </small>
                 </div>
-                <div className="settings-item-actions">
-                  <button onClick={() => editException(item)}>Изменить</button>
-                  <button
-                    className="danger"
-                    onClick={() => void removeException(item.id)}
-                  >
-                    Удалить
-                  </button>
-                </div>
+                {admin && (
+                  <div className="settings-item-actions">
+                    <button onClick={() => editException(item)}>Изменить</button>
+                    <button
+                      className="danger"
+                      onClick={() => setConfirmation({ message: 'Удалить исключение из расписания?', run: () => void removeException(item.id) })}
+                    >
+                      Удалить
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>

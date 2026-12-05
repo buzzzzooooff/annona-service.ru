@@ -33,6 +33,7 @@ export interface DeliveryPackage {
   id: number;
   order: number;
   order_number: number;
+  order_status: import('./orders').OrderStatus;
   employee_name: string;
   package_number: number;
   is_active: boolean;
@@ -52,6 +53,9 @@ export interface Delivery {
   kitchen: number;
   organization: number;
   office: number;
+  office_timezone: string;
+  office_name: string;
+  reference: string;
   delivery_date: string;
   planned_arrival: string;
   actual_departure: string | null;
@@ -77,11 +81,14 @@ export interface CreateDeliveryData {
   organization_id: number;
   office_id: number;
   delivery_date: string;
-  planned_arrival: string;
+  planned_arrival?: string;
+  append?: boolean;
   order_ids: number[];
 }
 
 export interface ChangeDeliveryStatusData {
   status: DeliveryStatus;
+  prepare_orders?: boolean;
+  undo?: boolean;
   comment?: string;
 }

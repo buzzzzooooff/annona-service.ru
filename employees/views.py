@@ -44,7 +44,7 @@ class EmployeeListView(generics.ListAPIView):
                 user=user,
             )
             return queryset.filter(
-                organization__in=operator.kitchen.organizations.all()
+                office__kitchen_id=operator.kitchen_id
             )
 
         return queryset.filter(user=user)
@@ -79,9 +79,7 @@ class EmployeeDetailView(generics.RetrieveUpdateAPIView):
                 KitchenOperatorProfile,
                 user=user,
             )
-            if operator.kitchen.organizations.filter(
-                pk=profile.organization_id
-            ).exists():
+            if profile.office.kitchen_id == operator.kitchen_id:
                 return profile
 
         raise PermissionDenied('Нет доступа к профилю сотрудника.')

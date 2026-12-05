@@ -11,7 +11,7 @@ export async function getDailyLimits(): Promise<DailyLimit[]> {
 }
 
 export async function createDailyLimit(data: {
-  organization: number;
+  office: number;
   amount: string;
   is_active: boolean;
 }) {

@@ -21,6 +21,7 @@ from .services import (
     create_delivery,
     change_delivery_status,
     update_delivery_planned_arrival,
+    undo_delivery_status,
 )
 
 
@@ -29,7 +30,8 @@ class CreateDeliverySerializer(serializers.Serializer):
     organization_id = serializers.IntegerField(min_value=1)
     office_id = serializers.IntegerField(min_value=1)
     delivery_date = serializers.DateField()
-    planned_arrival = serializers.DateTimeField()
+    planned_arrival = serializers.DateTimeField(required=False)
+    append = serializers.BooleanField(default=False)
     order_ids = serializers.ListField(
         child=serializers.IntegerField(min_value=1),
         allow_empty=False,
@@ -63,9 +65,9 @@ class DeliveryOptionsView(APIView):
                 'Нельзя получать параметры доставки для неактивной кухни.'
             )
 
-        organizations = kitchen.organizations.filter(
-            is_active=True
-        ).order_by('name').prefetch_related('offices')
+        organizations = Organization.objects.filter(
+            is_active=True, offices__kitchen=kitchen, offices__is_active=True,
+        ).distinct().order_by('name')
 
         data = {
             'kitchen': {
@@ -85,7 +87,8 @@ class DeliveryOptionsView(APIView):
                             'timezone': office.timezone,
                         }
                         for office in organization.offices.filter(
-                            is_active=True
+                            is_active=True,
+                            kitchen=kitchen,
                         ).order_by('name')
                     ],
                 }
@@ -171,7 +174,8 @@ class DeliveryListCreateView(APIView):
                 organization=organization,
                 office=office,
                 delivery_date=data['delivery_date'],
-                planned_arrival=data['planned_arrival'],
+                planned_arrival=data.get('planned_arrival'),
+                append=data['append'],
                 orders=orders,
                 changed_by=request.user,
             )
@@ -297,12 +301,16 @@ class ChangeDeliveryStatusView(APIView):
         serializer.is_valid(raise_exception=True)
 
         try:
-            delivery = change_delivery_status(
-                delivery=delivery,
-                new_status=serializer.validated_data['status'],
-                changed_by=request.user,
-                comment=serializer.validated_data.get('comment', ''),
-            )
+            if serializer.validated_data['undo']:
+                delivery = undo_delivery_status(delivery, serializer.validated_data['status'], request.user)
+            else:
+                delivery = change_delivery_status(
+                    delivery=delivery,
+                    new_status=serializer.validated_data['status'],
+                    changed_by=request.user,
+                    comment=serializer.validated_data.get('comment', ''),
+                    prepare_orders=serializer.validated_data['prepare_orders'],
+                )
         except DjangoValidationError as exc:
             raise ValidationError(exc.messages)
 

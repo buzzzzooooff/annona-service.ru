@@ -6,6 +6,10 @@ class FirstLoginPasswordMiddleware:
     ALLOWED_PATHS = {
         '/api/auth/csrf/',
         '/api/auth/login/',
+        '/api/auth/employee/login/',
+        '/api/auth/employee/password-reset/',
+        '/api/auth/employee/password-reset/preview/',
+        '/api/auth/employee/password-reset/confirm/',
         '/api/auth/logout/',
         '/api/auth/me/',
         '/api/auth/change-password/',

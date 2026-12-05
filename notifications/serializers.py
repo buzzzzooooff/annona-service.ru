@@ -6,6 +6,7 @@ from .models import Notification
 
 class NotificationSerializer(serializers.ModelSerializer):
     is_read = serializers.SerializerMethodField()
+    delivery_reference = serializers.CharField(source='delivery.reference', read_only=True, default=None)
 
     class Meta:
         model = Notification
@@ -15,6 +16,7 @@ class NotificationSerializer(serializers.ModelSerializer):
             'title',
             'message',
             'delivery',
+            'delivery_reference',
             'created_at',
             'read_at',
             'is_read',

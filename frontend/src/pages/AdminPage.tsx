@@ -1,7 +1,8 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useLocation } from 'react-router-dom';
-import type { AxiosError } from 'axios';
+import { api, getApiErrorMessage } from '../api';
+import { officeTimezoneOptions, timezoneForOfficeCity } from '../officeTimezones';
 import {
   getOrganizations,
   getOffices,
@@ -28,7 +29,6 @@ import type {
   KitchenOperator,
 } from '../types/admin';
 import './AdminPage.css';
-import KitchenAssortmentPanel from './KitchenAssortmentPanel';
 
 type AdminRecord =
   | Organization
@@ -40,7 +40,7 @@ type AdminRecord =
 type Field = {
   name: string;
   label: string;
-  type?: 'text' | 'email' | 'password' | 'select' | 'multiselect';
+  type?: 'text' | 'email' | 'tel' | 'password' | 'select' | 'multiselect';
   required?: boolean;
   options?: { value: string | number; label: string }[];
 };
@@ -54,10 +54,11 @@ const emptyForms: Record<AdminSection, Record<string, any>> = {
   },
   offices: {
     organization: '',
+    kitchen: '',
     name: '',
     city: '',
     address: '',
-    timezone: 'Europe/Moscow',
+    timezone: '',
     is_active: true,
   },
   kitchens: {
@@ -65,10 +66,9 @@ const emptyForms: Record<AdminSection, Record<string, any>> = {
     city: '',
     address: '',
     is_active: true,
-    organizations: [],
+    offices: [],
   },
   employees: {
-    username: '',
     email: '',
     password: '',
     first_name: '',
@@ -79,7 +79,7 @@ const emptyForms: Record<AdminSection, Record<string, any>> = {
     phone: '',
   },
   operators: {
-    username: '',
+    role: 'operator',
     email: '',
     password: '',
     first_name: '',
@@ -94,7 +94,7 @@ const sectionTitles: Record<AdminSection, string> = {
   offices: 'Офисы',
   kitchens: 'Кухни',
   employees: 'Сотрудники',
-  operators: 'Операторы кухни',
+  operators: 'Команда кухни',
 };
 
 function asList<T>(data: unknown): T[] {
@@ -112,25 +112,9 @@ function asList<T>(data: unknown): T[] {
   return [];
 }
 
-function getErrorMessage(error: unknown): string {
-  const axiosError = error as AxiosError<any>;
-  const data = axiosError.response?.data;
-
-  if (data?.detail) return data.detail;
-  if (data?.non_field_errors) return data.non_field_errors.join(' ');
-
-  if (data && typeof data === 'object') {
-    return Object.entries(data)
-      .map(([field, messages]) => {
-        const message = Array.isArray(messages)
-          ? messages.join(', ')
-          : String(messages);
-        return `${field}: ${message}`;
-      })
-      .join('\n');
-  }
-
-  return 'Не удалось выполнить операцию. Проверьте соединение с сервером.';
+function generatePassword() {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  return 'Aa7!' + Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 export default function AdminPage() {
@@ -146,10 +130,16 @@ export default function AdminPage() {
   const [kitchens, setKitchens] = useState<Kitchen[]>([]);
   const [form, setForm] = useState<Record<string, any>>({});
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [search, setSearch] = useState('');
+  const [kitchenFilter, setKitchenFilter] = useState('');
+  const [rowFilter, setRowFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [temporaryPassword, setTemporaryPassword] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [issuedPassword, setIssuedPassword] = useState<{ password: string; label: string } | null>(null);
+  const [createdLogin, setCreatedLogin] = useState('');
+  const [showDraftPassword, setShowDraftPassword] = useState(false);
 
   const fields = useMemo<Field[]>(() => {
     if (section === 'organizations') {
@@ -172,6 +162,16 @@ export default function AdminPage() {
             label: item.name,
           })),
         },
+        {
+          name: 'kitchen',
+          label: 'Кухня',
+          type: 'select',
+          required: true,
+          options: kitchens.map((kitchen) => ({
+              value: kitchen.id,
+              label: `${kitchen.name} — ${kitchen.city}`,
+            })),
+        },
         { name: 'name', label: 'Название офиса', required: true },
         { name: 'city', label: 'Город', required: true },
         { name: 'address', label: 'Адрес', required: true },
@@ -185,27 +185,29 @@ export default function AdminPage() {
         { name: 'city', label: 'Город', required: true },
         { name: 'address', label: 'Адрес', required: true },
         {
-          name: 'organizations',
-          label: 'Обслуживаемые организации',
+          name: 'offices',
+          label: 'Обслуживаемые офисы',
           type: 'multiselect',
-          options: organizations.map((item) => ({
+          options: offices.map((item) => ({
             value: item.id,
-            label: item.name,
+            label: [item.organization_name, item.name, item.kitchen_name].filter(Boolean).join(' · '),
           })),
         },
       ];
     }
 
     if (section === 'employees') {
-      const result: Field[] = [];
+      const result: Field[] = [
+        { name: 'email', label: 'Электронная почта', type: 'email' },
+      ];
+
+      if (editingId) result.push({ name: 'username', label: 'Логин', required: true });
 
       if (!editingId) {
         result.push(
-          { name: 'username', label: 'Логин', required: true },
-          { name: 'email', label: 'Электронная почта', type: 'email', required: true },
           { name: 'password', label: 'Временный пароль', type: 'password', required: true },
-          { name: 'first_name', label: 'Имя' },
-          { name: 'last_name', label: 'Фамилия' },
+          { name: 'first_name', label: 'Имя', required: true },
+          { name: 'last_name', label: 'Фамилия', required: true },
         );
       }
 
@@ -236,41 +238,49 @@ export default function AdminPage() {
               label: `${office.name} — ${office.city}`,
             })),
         },
-        { name: 'employee_number', label: 'Табельный номер', required: true },
-        { name: 'phone', label: 'Телефон' },
+        { name: 'employee_number', label: 'Номер карты клиента', required: true },
+        { name: 'phone', label: 'Телефон', type: 'tel', required: true },
       );
 
       return result;
     }
 
     const result: Field[] = [];
+    if (editingId) result.push({ name: 'username', label: 'Логин', required: true });
 
     if (!editingId) {
       result.push(
-        { name: 'username', label: 'Логин', required: true },
         { name: 'email', label: 'Электронная почта', type: 'email', required: true },
-        { name: 'password', label: 'Временный пароль', type: 'password', required: true },
-        { name: 'first_name', label: 'Имя' },
-        { name: 'last_name', label: 'Фамилия' },
+        { name: 'password', label: 'Пароль', type: 'password', required: true },
+        { name: 'first_name', label: 'Имя', required: true },
+        { name: 'last_name', label: 'Фамилия', required: true },
       );
     }
 
-    result.push(
-      {
-        name: 'kitchen',
-        label: 'Кухня',
-        type: 'select',
-        required: true,
-        options: kitchens.map((item) => ({
-          value: item.id,
-          label: `${item.name} — ${item.city}`,
-        })),
-      },
-      { name: 'phone', label: 'Телефон' },
-    );
+    if (!editingId) {
+      result.push({
+        name: 'role', label: 'Должность', type: 'select', required: true,
+        options: [
+          { value: 'operator', label: 'Оператор кухни' },
+          { value: 'manager', label: 'Заведующий офисом' },
+        ],
+      });
+    }
+    const manager = form.role === 'manager';
+    result.push({
+      name: manager ? 'office' : 'kitchen',
+      label: manager ? 'Офис' : 'Кухня',
+      type: 'select',
+      required: true,
+      options: manager
+        ? offices.filter((office) => office.kitchen && office.is_active).map((office) => ({
+            value: office.id, label: [office.organization_name, office.name].filter(Boolean).join(' — '),
+          }))
+        : kitchens.map((kitchen) => ({ value: kitchen.id, label: `${kitchen.name} — ${kitchen.city}` })),
+    }, { name: 'phone', label: 'Телефон', type: 'tel', required: !editingId });
 
     return result;
-  }, [section, organizations, offices, kitchens, editingId, form.organization]);
+  }, [section, organizations, offices, kitchens, editingId, form.organization, form.role]);
 
   async function loadData() {
     setLoading(true);
@@ -315,7 +325,7 @@ export default function AdminPage() {
 
       setRows(asList<AdminRecord>(data));
     } catch (loadError) {
-      setError(getErrorMessage(loadError));
+      setError(getApiErrorMessage(loadError, 'Не удалось загрузить список.'));
       setRows([]);
     } finally {
       setLoading(false);
@@ -325,7 +335,11 @@ export default function AdminPage() {
   useEffect(() => {
     setForm({ ...emptyForms[section] });
     setEditingId(null);
-    setSearch('');
+    setTemporaryPassword('');
+    setIssuedPassword(null);
+    setCreatedLogin('');
+    setShowDraftPassword(false);
+    setRowFilter('');
     void loadData();
   }, [section]);
 
@@ -335,6 +349,17 @@ export default function AdminPage() {
 
       if (name === 'organization' && section === 'employees') {
         next.office = '';
+      }
+
+      if (name === 'organization' && section === 'offices') {
+        next.kitchen = '';
+      }
+
+      if (name === 'city' && section === 'offices') {
+        const previousZone = timezoneForOfficeCity(current.city ?? '');
+        if (!current.timezone || current.timezone === previousZone) {
+          next.timezone = timezoneForOfficeCity(value) ?? '';
+        }
       }
 
       return next;
@@ -347,12 +372,12 @@ export default function AdminPage() {
 
     if (section === 'employees' || section === 'operators') {
       delete next.password;
-      delete next.first_name;
-      delete next.last_name;
+
     }
 
     if (section === 'offices') {
       next.organization = String(record.organization);
+      next.kitchen = record.kitchen ? String(record.kitchen) : '';
     }
 
     if (section === 'employees') {
@@ -365,19 +390,47 @@ export default function AdminPage() {
     }
 
     if (section === 'kitchens') {
-      next.organizations = record.organizations || [];
+      next.offices = record.offices || [];
     }
 
     setForm(next);
     setEditingId(record.id);
+    setTemporaryPassword('');
+    setIssuedPassword(null);
+    setCreatedLogin('');
+    setShowDraftPassword(false);
     setError('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function cancelEditing() {
+    setTemporaryPassword('');
+    setIssuedPassword(null);
+    setCreatedLogin('');
+    setShowDraftPassword(false);
     setEditingId(null);
     setForm({ ...emptyForms[section] });
     setError('');
+  }
+
+  async function resetAccountPassword() {
+    if (!editingId || !form.user || temporaryPassword.length < 8) return;
+    setResetBusy(true);
+    setIssuedPassword(null);
+    setCreatedLogin('');
+    setShowDraftPassword(false);
+    setError('');
+    try {
+      await api.post(`/auth/users/${form.user}/reset-password/`, { new_password: temporaryPassword });
+      setTemporaryPassword('');
+      setIssuedPassword({
+        password: temporaryPassword, label: section === 'employees' ? 'Новый временный пароль' : 'Новый пароль',
+      });
+    } catch (failure) {
+      setError(getApiErrorMessage(failure, 'Не удалось установить пароль.'));
+    } finally {
+      setResetBusy(false);
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -391,19 +444,32 @@ export default function AdminPage() {
       payload.organization = Number(payload.organization);
     }
 
+    if (section === 'offices') {
+      payload.kitchen = Number(payload.kitchen);
+    }
+
     if (section === 'employees') {
       payload.office = Number(payload.office);
     }
 
     if (section === 'operators') {
-      payload.kitchen = Number(payload.kitchen);
+      if (payload.role === 'manager') {
+        payload.office = Number(payload.office);
+        delete payload.kitchen;
+      } else {
+        payload.kitchen = Number(payload.kitchen);
+        delete payload.office;
+      }
+      if (editingId) delete payload.role;
     }
 
     if (section === 'kitchens') {
-      payload.organizations = (payload.organizations || []).map(Number);
+      payload.offices = (payload.offices || []).map(Number);
+      delete payload.organizations;
     }
 
     try {
+      let username = '';
       if (section === 'organizations') {
         if (editingId) await updateOrganization(editingId, payload);
         else await createOrganization(payload);
@@ -415,40 +481,43 @@ export default function AdminPage() {
         else await createKitchen(payload);
       } else if (section === 'employees') {
         if (editingId) await updateEmployee(editingId, payload);
-        else await createEmployee(payload);
+        else username = (await createEmployee(payload)).data.username;
       } else {
         if (editingId) await updateOperator(editingId, payload);
-        else await createOperator(payload);
+        else username = (await createOperator(payload)).data.username;
       }
 
       cancelEditing();
+      if (username) {
+        setCreatedLogin(username);
+        if (section === 'employees') {
+          setIssuedPassword({ password: payload.password, label: 'Временный пароль для первого входа' });
+        }
+      }
       await loadData();
     } catch (saveError) {
-      setError(getErrorMessage(saveError));
+      setError(getApiErrorMessage(saveError, 'Не удалось сохранить запись.'));
     } finally {
       setSaving(false);
     }
   }
 
+  const isPeopleSection = section === 'employees' || section === 'operators';
   const filteredRows = rows.filter((row) =>
-    Object.values(row as any)
-      .join(' ')
-      .toLowerCase()
-      .includes(search.toLowerCase()),
-  );
+    (!rowFilter || String(row.id) === rowFilter) &&
+    (section !== 'operators' || !kitchenFilter || String((row as KitchenOperator).kitchen) === kitchenFilter));
+  const rowGroups = section === 'operators'
+    ? [
+        { title: 'Операторы', rows: filteredRows.filter((row) => (row as KitchenOperator).role === 'operator') },
+        { title: 'Заведующие', rows: filteredRows.filter((row) => (row as KitchenOperator).role === 'manager') },
+      ]
+    : [{ title: 'Список', rows: filteredRows }];
 
   function getRowName(row: AdminRecord): string {
-    const item = row as any;
-
-    if (section === 'organizations') return item.name;
-    if (section === 'offices') return item.name;
-    if (section === 'kitchens') return item.name;
-
-    if (section === 'employees' || section === 'operators') {
-      return [item.username, item.email].filter(Boolean).join(' — ');
+    if ('username' in row) {
+      return [row.first_name, row.last_name].filter(Boolean).join(' ') || ('employee_number' in row ? '—' : row.username);
     }
-
-    return String(item.id);
+    return row.name;
   }
 
   function getRowDetails(row: AdminRecord): string {
@@ -464,6 +533,8 @@ export default function AdminPage() {
       return [
         item.organization_name ||
           organizations.find((org) => org.id === item.organization)?.name,
+        item.kitchen_name ||
+          kitchens.find((kitchen) => kitchen.id === item.kitchen)?.name,
         item.city,
         item.address,
       ]
@@ -472,9 +543,9 @@ export default function AdminPage() {
     }
 
     if (section === 'kitchens') {
-      const names = (item.organizations || [])
+      const names = (item.offices || [])
         .map(
-          (id: number) => organizations.find((org) => org.id === id)?.name,
+          (id: number) => offices.find((office) => office.id === id)?.name,
         )
         .filter(Boolean);
 
@@ -492,7 +563,6 @@ export default function AdminPage() {
       return [
         organization?.name,
         office?.name,
-        item.employee_number && `Табельный № ${item.employee_number}`,
         item.phone,
       ]
         .filter(Boolean)
@@ -502,7 +572,8 @@ export default function AdminPage() {
     const kitchen = kitchens.find((entry) => entry.id === item.kitchen);
 
     return [
-      kitchen?.name || item.kitchen_name,
+      item.role === 'manager' ? 'Заведующий офисом' : 'Оператор кухни',
+      item.role === 'manager' ? offices.find((office) => office.id === item.office)?.name : (kitchen?.name || item.kitchen_name),
       item.phone,
     ]
       .filter(Boolean)
@@ -511,31 +582,15 @@ export default function AdminPage() {
 
   return (
     <div className="admin-page">
-      <div className="admin-page-header">
-        <div>
-          <h1>{sectionTitles[section] || 'Администрирование'}</h1>
-          <p>Управление данными сервиса питания</p>
-        </div>
-
-        <button
-          className="admin-primary-button"
-          type="button"
-          onClick={() => {
-            cancelEditing();
-            document
-              .getElementById('admin-form')
-              ?.scrollIntoView({ behavior: 'smooth' });
-          }}
-        >
-          + Добавить
-        </button>
-      </div>
+      <header className="admin-page-header">
+        <h1>{sectionTitles[section] || 'Администрирование'}</h1>
+      </header>
 
       {error && <div className="admin-alert">{error}</div>}
 
-      <form id="admin-form" className="admin-form" onSubmit={handleSubmit}>
+      <form className="admin-form" onSubmit={handleSubmit}>
         <h2>
-          {editingId ? 'Редактирование записи' : 'Создание записи'}
+          {editingId ? `Редактирование: ${[form.first_name, form.last_name].filter(Boolean).join(' ') || form.name || form.username}` : 'Создание записи'}
         </h2>
 
         <div className="admin-form-grid">
@@ -559,28 +614,36 @@ export default function AdminPage() {
                   ))}
                 </select>
               ) : field.type === 'multiselect' ? (
-                <select
-                  multiple
-                  value={(form[field.name] || []).map(String)}
-                  onChange={(event) =>
-                    changeField(
-                      field.name,
-                      Array.from(
-                        event.target.selectedOptions,
-                        (option) => Number(option.value),
-                      ),
-                    )
-                  }
-                >
-                  {(field.options || []).map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
+                <span className="admin-office-checklist" role="group" aria-label="Обслуживаемые офисы">
+                  {(field.options || []).map((option) => {
+                    const id = Number(option.value);
+                    const selected: number[] = form[field.name] || [];
+                    return <label key={id}><input type="checkbox" checked={selected.includes(id)}
+                      onChange={(event) => changeField(field.name, event.target.checked
+                        ? [...selected, id] : selected.filter((value) => value !== id))} />{option.label}</label>;
+                  })}
+                </span>
+              ) : field.type === 'password' ? (
+                <span className="admin-password-control">
+                  <input
+                    type={showDraftPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    spellCheck={false}
+                    value={form[field.name] ?? ''}
+                    required={field.required}
+                    onChange={(event) => changeField(field.name, event.target.value)}
+                  />
+                  <button type="button" className="admin-secondary-button" aria-label="Сгенерировать пароль" onClick={() => {
+                    changeField(field.name, generatePassword());
+                    setShowDraftPassword(true);
+                  }}>
+                    Сгенерировать
+                  </button>
+                </span>
               ) : (
                 <input
                   type={field.type || 'text'}
+                  list={field.name === 'timezone' ? 'office-timezones' : undefined}
                   value={form[field.name] ?? ''}
                   required={field.required}
                   onChange={(event) =>
@@ -605,12 +668,12 @@ export default function AdminPage() {
           )}
         </div>
 
-        {section === 'kitchens' && (
-          <p className="admin-hint">
-            Для выбора нескольких организаций удерживайте Cmd (Mac) или Ctrl
-            (Windows) при нажатии.
-          </p>
+        {section === 'offices' && (
+          <datalist id="office-timezones">
+            {officeTimezoneOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </datalist>
         )}
+
 
         <div className="admin-form-actions">
           <button
@@ -637,81 +700,119 @@ export default function AdminPage() {
         </div>
       </form>
 
-      {section === 'kitchens' && (
-        <KitchenAssortmentPanel
-          kitchens={kitchens}
-          organizations={organizations}
-        />
+      {(createdLogin || issuedPassword) && (
+        <section className="admin-issued-password" aria-label="Данные для входа">
+          {createdLogin && <div>Логин: <strong>{createdLogin}</strong></div>}
+          {issuedPassword && <div>{issuedPassword.label}: <code>{issuedPassword.password}</code></div>}
+          <button type="button" className="admin-secondary-button" onClick={() => {
+            setIssuedPassword(null);
+            setCreatedLogin('');
+          }}>
+            Скрыть данные
+          </button>
+        </section>
+      )}
+
+      {isPeopleSection && editingId && (
+        <section className="admin-form">
+          <h2>Сброс пароля</h2>
+          <p>{section === 'employees' ? 'Сотрудник сменит временный пароль при входе.' : 'Новый пароль начнёт действовать сразу.'}</p>
+          <label className="admin-field">
+            <span>{section === 'employees' ? 'Новый временный пароль' : 'Новый пароль'}</span>
+            <input type="password" autoComplete="new-password" value={temporaryPassword}
+              onChange={(event) => setTemporaryPassword(event.target.value)} />
+          </label>
+          <div className="admin-form-actions">
+            <button type="button" className="admin-secondary-button" onClick={() => setTemporaryPassword(generatePassword())}>
+              Сгенерировать пароль
+            </button>
+            <button type="button" className="admin-secondary-button" onClick={() => void resetAccountPassword()}
+              disabled={resetBusy || temporaryPassword.length < 8}>
+              {resetBusy ? 'Сохранение…' : 'Установить пароль'}
+            </button>
+          </div>
+        </section>
       )}
 
       <div className="admin-list-header">
-        <h2>Список</h2>
-        <input
-          className="admin-search"
-          type="search"
-          placeholder="Поиск..."
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
+        {section === 'operators' && <label>Кухня <select value={kitchenFilter} onChange={(event) => { setKitchenFilter(event.target.value); setRowFilter(''); }}>
+          <option value="">Все кухни</option>{kitchens.map((kitchen) => <option key={kitchen.id} value={kitchen.id}>{kitchen.name}</option>)}
+        </select></label>}
+        <label>Запись <select value={rowFilter} onChange={(event) => setRowFilter(event.target.value)}>
+          <option value="">Все записи</option>
+          {rows.filter((row) => section !== 'operators' || !kitchenFilter || String((row as KitchenOperator).kitchen) === kitchenFilter)
+            .map((row) => <option key={row.id} value={row.id}>{getRowName(row)}{section === 'offices' ? ` · ${getRowDetails(row)}` : ''}</option>)}
+        </select></label>
       </div>
 
       {loading ? (
         <div className="admin-empty">Загрузка...</div>
-      ) : filteredRows.length === 0 ? (
-        <div className="admin-empty">
-          {search ? 'Ничего не найдено' : 'Записей пока нет'}
-        </div>
-      ) : (
-        <div className="admin-table-wrap">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>Название / пользователь</th>
-                <th>Дополнительная информация</th>
-                <th>Статус</th>
-                <th>Действия</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredRows.map((row) => {
-                const item = row as any;
-                const active = item.is_active !== false;
-
-                return (
-                  <tr key={item.id}>
-                    <td>
-                      <strong>{getRowName(row)}</strong>
-                    </td>
-                    <td>{getRowDetails(row) || '—'}</td>
-                    <td>
-                      {section === 'employees' || section === 'operators' ? (
-                        <span className="admin-status active">Активен</span>
-                      ) : (
-                        <span
-                          className={`admin-status ${
-                            active ? 'active' : 'inactive'
-                          }`}
-                        >
-                          {active ? 'Активна' : 'Неактивна'}
-                        </span>
-                      )}
-                    </td>
-                    <td>
-                      <button
-                        className="admin-edit-button"
-                        type="button"
-                        onClick={() => startEditing(row)}
-                      >
-                        Изменить
-                      </button>
-                    </td>
+      ) : rowGroups.map((group) => (
+        <section key={group.title} className="admin-record-group">
+          <h2>{group.title} ({group.rows.length})</h2>
+          {group.rows.length === 0 ? (
+            <p className="admin-empty">{rowFilter || kitchenFilter ? 'Ничего не найдено' : 'Записей пока нет'}</p>
+          ) : (
+            <div className="admin-table-wrap">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>{isPeopleSection ? 'Имя и фамилия' : 'Название'}</th>
+                    {isPeopleSection && <th>{section === 'employees' ? 'Данные для входа' : 'Логин и почта'}</th>}
+                    <th>Дополнительная информация</th>
+                    <th>Статус</th>
+                    <th>Действия</th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+                </thead>
+                <tbody>
+                  {group.rows.map((row) => {
+                    const item = row as any;
+                    const active = item.is_active !== false;
+
+                    return (
+                      <tr key={item.id}>
+                        <td>
+                          <strong>{getRowName(row)}</strong>
+                        </td>
+                        {'username' in row && (
+                          <td className="admin-account-cell">
+                            <span>{'employee_number' in row ? row.employee_number || '—' : row.username}</span>
+                            {row.email && <small>{row.email}</small>}
+                            {'employee_number' in row && <small>Логин: {row.username}</small>}
+                          </td>
+                        )}
+                        <td>{getRowDetails(row) || '—'}</td>
+                        <td>
+                          {section === 'employees' || section === 'operators' ? (
+                            <span className="admin-status active">Активен</span>
+                          ) : (
+                            <span
+                              className={`admin-status ${
+                                active ? 'active' : 'inactive'
+                              }`}
+                            >
+                              {active ? 'Активна' : 'Неактивна'}
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <button
+                            className="admin-edit-button"
+                            type="button"
+                            onClick={() => startEditing(row)}
+                          >
+                            Изменить
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      ))}
     </div>
   );
 }

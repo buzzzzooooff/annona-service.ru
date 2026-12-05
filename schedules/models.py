@@ -29,14 +29,17 @@ class OfficeSchedule(models.Model):
     )
 
     order_open_time = models.TimeField(
+        null=True, blank=True,
         verbose_name='Открытие приёма заказов'
     )
 
     order_close_time = models.TimeField(
+        null=True, blank=True,
         verbose_name='Закрытие приёма заказов'
     )
 
     planned_delivery_time = models.TimeField(
+        null=True, blank=True,
         verbose_name='Плановое время доставки'
     )
 

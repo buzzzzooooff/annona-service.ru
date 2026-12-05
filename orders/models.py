@@ -131,6 +131,8 @@ class OrderItem(models.Model):
         verbose_name='Кухонный резерв'
     )
 
+    is_unavailable = models.BooleanField(default=False, verbose_name="Блюдо исключено из заказа")
+
     stock_released = models.BooleanField(
         default=False,
         verbose_name='Резерв возвращён'
@@ -195,3 +197,20 @@ class OrderStatusHistory(models.Model):
 
     def __str__(self):
         return f'Заказ №{self.order_id}: {self.get_new_status_display()}'
+
+class OrderMessage(models.Model):
+    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name='messages')
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    text = models.CharField(max_length=500)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    search_text = models.TextField(blank=True, editable=False)
+
+    def save(self, *args, **kwargs):
+        self.search_text = ' '.join((
+            str(self.order_id), self.text, self.order.employee.username, self.order.employee.get_full_name(),
+            self.author.username if self.author else '', self.author.get_full_name() if self.author else '',
+        )).casefold()
+        super().save(*args, **kwargs)
+
+    class Meta:
+        ordering = ['created_at', 'pk']

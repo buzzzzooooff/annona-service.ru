@@ -1,5 +1,5 @@
 
-export type UserRole = 'employee' | 'operator' | 'superadmin';
+export type UserRole = 'employee' | 'operator' | 'manager' | 'superadmin';
 
 export interface User {
   id: number;
@@ -9,6 +9,9 @@ export interface User {
   last_name: string;
   role: UserRole;
   is_first_login: boolean;
+  requires_privacy_consent: boolean;
+  employee_number?: string;
+  office_timezone?: string | null;
   kitchen_name?: string | null;
 }
 

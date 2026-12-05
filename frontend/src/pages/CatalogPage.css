@@ -110,7 +110,7 @@
 }
 
 .catalog-form textarea {
-  resize: vertical;
+  resize: none;
 }
 
 .catalog-full-width {

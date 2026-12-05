@@ -1,10 +1,31 @@
+from limits.budget import office_budget
+from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from django.utils import timezone
+from schedules.services import get_effective_schedule
 from rest_framework import serializers
 
 from employees.models import EmployeeProfile
+from .checkout import checkout_revision, current_item_price, office_menu_items
 from .models import Menu, MenuItem, KitchenProduct, KitchenStock
 
 
 class MenuItemSerializer(serializers.ModelSerializer):
+    price = serializers.SerializerMethodField()
+
+    def get_price(self, obj):
+        return str(current_item_price(obj))
+
+    organization_id = serializers.IntegerField(
+        source='organization_product.organization_id', read_only=True,
+    )
+    energy_kcal = serializers.IntegerField(
+        source='organization_product.product.energy_kcal', read_only=True,
+    )
+    is_halal = serializers.BooleanField(
+        source='organization_product.product.is_halal', read_only=True,
+    )
     product_name = serializers.CharField(
         source='organization_product.product.name',
         read_only=True,
@@ -33,9 +54,12 @@ class MenuItemSerializer(serializers.ModelSerializer):
         fields = (
             'id',
             'organization_product',
+            'organization_id',
             'product_name',
             'category_name',
             'photo',
+            'energy_kcal',
+            'is_halal',
             'ingredients',
             'allergens',
             'price',
@@ -80,6 +104,8 @@ class MenuItemSerializer(serializers.ModelSerializer):
 
         if kitchen_product is None:
             return 0
+        if obj.planned_stock_id:
+            return obj.planned_stock.available_quantity
 
         stock = KitchenStock.objects.filter(
             kitchen_product=kitchen_product,
@@ -115,7 +141,69 @@ class MenuItemSerializer(serializers.ModelSerializer):
 
 
 class MenuSerializer(serializers.ModelSerializer):
-    items = MenuItemSerializer(many=True, read_only=True)
+    items = serializers.SerializerMethodField()
+    checkout_revision = serializers.SerializerMethodField()
+    budget = serializers.SerializerMethodField()
+    schedule = serializers.SerializerMethodField()
+
+    def employee_profile(self):
+        if not hasattr(self, '_profile'):
+            request = self.context.get('request')
+            self._profile = (
+                EmployeeProfile.objects.select_related('office').filter(user=request.user).first()
+                if request and request.user.role == 'employee' else None
+            )
+        return self._profile
+
+    def visible_items(self, menu):
+        profile = self.employee_profile()
+        items = menu.items.all()
+        if profile:
+            return office_menu_items(items, profile.organization_id, profile.office_id)
+        return [item for item in items if item.is_available]
+
+    def get_items(self, menu):
+        return MenuItemSerializer(self.visible_items(menu), many=True, context=self.context).data
+
+    def get_checkout_revision(self, menu):
+        return checkout_revision(menu, self.visible_items(menu))
+
+    def get_budget(self, menu):
+        profile = self.employee_profile()
+        return office_budget(profile.office, menu.date) if profile else None
+
+    def get_schedule(self, menu):
+        profile = self.employee_profile()
+        if not profile:
+            return None
+        office = profile.office
+        schedule = get_effective_schedule(office, menu.date)
+        try:
+            tz = ZoneInfo(office.timezone)
+        except (ValueError, ZoneInfoNotFoundError):
+            return {'state': 'unconfigured', 'timezone': office.timezone}
+
+        def at(field):
+            value = schedule[field]
+            return datetime.combine(menu.date, value, tzinfo=tz) if value else None
+
+        start = at('order_open_time')
+        end = at('order_close_time')
+        delivery = at('planned_delivery_time')
+        now = timezone.now()
+        if not schedule['is_working_day'] or not start or not end or start >= end:
+            state = 'unconfigured'
+        elif now < start:
+            state = 'upcoming'
+        elif now >= end:
+            state = 'closed'
+        else:
+            state = 'open'
+        return {
+            'state': state, 'timezone': office.timezone,
+            'opens_at': start, 'closes_at': end, 'delivery_at': delivery,
+            'server_now': now,
+        }
 
     class Meta:
         model = Menu
@@ -126,9 +214,14 @@ class MenuSerializer(serializers.ModelSerializer):
             'title',
             'is_published',
             'created_at',
+            'kitchen',
+            'office',
             'items',
+            'checkout_revision',
+            'budget',
+            'schedule',
         )
-        read_only_fields = ('id', 'created_at', 'is_published')
+        read_only_fields = ('id', 'created_at', 'is_published', 'office')
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

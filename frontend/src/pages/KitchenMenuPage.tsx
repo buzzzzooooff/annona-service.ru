@@ -1,3 +1,4 @@
+import { useOfficeScope } from '../officeScope';
 
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -27,6 +28,7 @@ function money(value: string): string {
 
 
 export default function KitchenMenuPage() {
+  const { officeId, offices } = useOfficeScope();
   const [data, setData] = useState<KitchenProductsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -47,8 +49,12 @@ export default function KitchenMenuPage() {
     void load();
   }, [load]);
 
-  const activeItems = data?.items.filter((item) => item.is_active) ?? [];
-  const inactiveItems = data?.items.filter((item) => !item.is_active) ?? [];
+  const office = offices.find((item) => String(item.id) === officeId);
+  const items = (data?.items ?? []).filter((item) => !office || (
+    item.office_id ? item.office_id === office.id : item.organization_name === office.organization_name
+  ));
+  const activeItems = items.filter((item) => item.is_active);
+  const inactiveItems = items.filter((item) => !item.is_active);
 
   return (
     <main className="kitchen-page">
@@ -107,9 +113,9 @@ export default function KitchenMenuPage() {
                       <strong>{money(item.price)}</strong>
                     </div>
                     <h3>{item.product_name}</h3>
-                    <p>{item.organization_name}</p>
+                    <p>{item.office_name || item.organization_name}</p>
                     <div className="kitchen-product-card-bottom">
-                      <span>Порции настраиваются в комплектации</span>
+                      <span>Меню и план порций задаёт заведующий</span>
                     </div>
                   </article>
                 ))}
@@ -133,7 +139,7 @@ export default function KitchenMenuPage() {
                     {inactiveItems.map((item) => (
                       <tr key={item.id}>
                         <td><strong>{item.product_name}</strong></td>
-                        <td>{item.organization_name}</td>
+                        <td>{item.office_name || item.organization_name}</td>
                         <td>{money(item.price)}</td>
                         <td><span className="kitchen-status kitchen-status-muted">Неактивно</span></td>
                       </tr>

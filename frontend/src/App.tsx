@@ -1,6 +1,10 @@
+import { OfficeScopeProvider } from './officeScope';
+import EmployeeOrdersPage from './pages/EmployeeOrdersPage';
+import AdminControlPage from './pages/AdminControlPage';
+import MenuPlanningPage from './pages/MenuPlanningPage';
 import KitchenMenuPage from './pages/KitchenMenuPage';
 import KitchenPackingPage from './pages/KitchenPackingPage';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 
 import ProtectedRoute from './components/ProtectedRoute';
 import AppLayout, {
@@ -9,6 +13,7 @@ import AppLayout, {
 } from './components/AppLayout';
 
 import LoginPage from './pages/LoginPage';
+import EmployeeRecoveryPage from './pages/EmployeeRecoveryPage';
 import ChangePasswordPage from './pages/ChangePasswordPage';
 import AdminPage from './pages/AdminPage';
 import CatalogPage from './pages/CatalogPage';
@@ -21,13 +26,17 @@ import EmployeeMenuPage from './pages/EmployeeMenuPage';
 import NotificationsPage from './pages/NotificationsPage';
 
 export default function App() {
+  const { search, hash } = useLocation();
   return (
     <Routes>
-      <Route path="/login" element={<LoginPage />} />
+      <Route path="/login" element={<LoginPage key="staff" />} />
+      <Route path="/employee/login" element={<LoginPage key="employee" employee />} />
+      <Route path="/employee/forgot-password" element={<EmployeeRecoveryPage key="request" />} />
+      <Route path="/employee/reset-password" element={<EmployeeRecoveryPage key="reset" reset />} />
       <Route path="/change-password" element={<ChangePasswordPage />} />
 
       <Route element={<ProtectedRoute />}>
-        <Route element={<AppLayout />}>
+        <Route element={<OfficeScopeProvider><AppLayout /></OfficeScopeProvider>}>
           <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<DashboardPage />} />
 
@@ -40,12 +49,15 @@ export default function App() {
             <Route path="/operators" element={<AdminPage />} />
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/control" element={<AdminControlPage />} />
+            <Route path="/deliveries" element={<DeliveriesPage />} />
           </Route>
 
           {/* Разделы сотрудника */}
           <Route element={<ProtectedRoute roles={['employee']} />}>
             <Route path="/menu" element={<EmployeeMenuPage />} />
-            <Route path="/history" element={<OrdersPage />} />
+            <Route path="/orders/archive" element={<EmployeeOrdersPage archive />} />
+            <Route path="/history" element={<Navigate to={{ pathname: '/orders', search, hash }} replace />} />
             <Route path="/notifications" element={<NotificationsPage />} />
           </Route>
 
@@ -59,11 +71,19 @@ export default function App() {
           </Route>
 
           {/* Рабочие разделы оператора кухни */}
+          <Route element={<ProtectedRoute roles={['manager']} />}>
+            <Route path="/manager" element={<MenuPlanningPage />}>
+              <Route path="menu" element={null} />
+              <Route path="portions" element={null} />
+            </Route>
+          </Route>
+
           <Route element={<ProtectedRoute roles={['operator']} />}>
             <Route path="/operator/orders" element={<OrdersPage />} />
             <Route path="/operator/packing" element={<KitchenPackingPage />} />
             <Route path="/operator/deliveries" element={<DeliveriesPage />} />
             <Route path="/operator/menu" element={<KitchenMenuPage />} />
+            <Route path="/operator/schedule" element={<SettingsPage />} />
           </Route>
 
           {/* Обратная связь доступна всем ролям */}

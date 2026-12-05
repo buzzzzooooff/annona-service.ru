@@ -8,13 +8,13 @@ from .models import DailyLimit
 class DailyLimitAdmin(admin.ModelAdmin):
     list_display = (
         'id',
-        'organization',
+        'office',
         'amount',
         'is_active',
         'created_at',
         'updated_at',
     )
     list_filter = ('is_active',)
-    search_fields = ('organization__name',)
-    list_select_related = ('organization',)
+    search_fields = ('office__name',)
+    list_select_related = ('office',)
     readonly_fields = ('created_at', 'updated_at')

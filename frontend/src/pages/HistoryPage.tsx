@@ -87,7 +87,7 @@ export default function HistoryPage() {
     <section className="history-page">
       <div className="history-header">
         <div>
-          <span className="eyebrow">FOODOFFICE</span>
+          <span className="eyebrow">АННОНА СЕРВИС</span>
           <h1>История заказов</h1>
           <p>Все ваши заказы за прошедшие дни.</p>
         </div>

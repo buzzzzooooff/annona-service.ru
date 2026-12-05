@@ -4,7 +4,7 @@ from .models import Notification
 
 def notify_delivery_delayed(delivery):
     employees = (
-        delivery.packages
+        delivery.packages.filter(is_active=True)
         .select_related('order')
         .values_list('order__employee_id', flat=True)
         .distinct()
@@ -18,7 +18,7 @@ def notify_delivery_delayed(delivery):
             defaults={
                 'title': 'Задержка доставки',
                 'message': (
-                    f'Доставка №{delivery.pk} задерживается. '
+                    f'Доставка {delivery.reference} задерживается. '
                     f'Причина: {delivery.delay_reason or "не указана"}.'
                 ),
             },

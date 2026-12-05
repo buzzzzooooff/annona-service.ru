@@ -15,6 +15,8 @@ export interface Office {
   city: string;
   address: string;
   timezone: string;
+  kitchen: number | null;
+  kitchen_name?: string | null;
   is_active: boolean;
 }
 
@@ -25,12 +27,15 @@ export interface Kitchen {
   address: string;
   is_active: boolean;
   organizations: number[];
+  offices: number[];
 }
 
 export interface Employee {
   id: number;
   user: number;
   username: string;
+  first_name: string;
+  last_name: string;
   email: string;
   organization: number;
   office: number;
@@ -42,6 +47,9 @@ export interface KitchenOperator {
   id: number;
   user: number;
   username: string;
+  first_name: string;
+  last_name: string;
+  role: 'operator' | 'manager';
   email: string;
   kitchen: number;
   kitchen_name?: string;

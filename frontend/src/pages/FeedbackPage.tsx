@@ -1,5 +1,6 @@
+import { useOfficeScope } from '../officeScope';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api } from '../api';
+import { api, getApiErrorMessage } from '../api';
 import { useAuth } from '../auth';
 
 type FeedbackType = 'complaint' | 'suggestion' | 'question';
@@ -24,6 +25,7 @@ interface FeedbackHistory {
 
 interface FeedbackItem {
   id: number;
+  office: number;
   feedback_type: FeedbackType;
   status: FeedbackStatus;
   subject: string;
@@ -60,7 +62,7 @@ const transitions: Record<FeedbackStatus, FeedbackStatus[]> = {
 
 const cardStyle = {
   background: '#fff',
-  border: '1px solid #e8ebe5',
+  border: '1px solid var(--border-cool)',
   borderRadius: 14,
   padding: 20,
   marginBottom: 16,
@@ -70,7 +72,7 @@ const inputStyle = {
   width: '100%',
   boxSizing: 'border-box' as const,
   padding: '12px 14px',
-  border: '1px solid #dfe4dc',
+  border: '1px solid var(--border-cool)',
   borderRadius: 9,
   font: 'inherit',
   background: '#fff',
@@ -80,7 +82,7 @@ const buttonStyle = {
   padding: '11px 17px',
   border: 0,
   borderRadius: 9,
-  background: '#315d3b',
+  background: 'var(--accent)',
   color: '#fff',
   fontWeight: 600,
   cursor: 'pointer',
@@ -96,21 +98,14 @@ function dateLabel(value: string) {
   });
 }
 
-function getErrorMessage(error: any, fallback: string) {
-  const detail = error?.response?.data?.detail;
-  if (typeof detail === 'string') return detail;
-  if (Array.isArray(detail)) return detail.join(', ');
-  if (detail && typeof detail === 'object') {
-    return Object.values(detail).flat().join(' ');
-  }
-  return error?.response?.data?.message || fallback;
-}
 
 export default function FeedbackPage() {
   const { user } = useAuth();
+  const { officeId } = useOfficeScope();
   const isEmployee = user?.role === 'employee';
   const canManage = user?.role === 'operator' || user?.role === 'superadmin';
 
+  const [view, setView] = useState<'active' | 'archive' | 'complaints' | 'suggestions'>('active');
   const [feedback, setFeedback] = useState<FeedbackItem[]>([]);
   const [feedbackType, setFeedbackType] = useState<FeedbackType>('question');
   const [subject, setSubject] = useState('');
@@ -125,13 +120,20 @@ export default function FeedbackPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
+  const displayedFeedback = feedback.filter((item) => {
+    if (officeId && String(item.office) !== officeId) return false;
+    if (view === 'suggestions') return item.feedback_type === 'suggestion';
+    const complete = item.status === 'resolved' || item.status === 'closed';
+    return view === 'complaints' ? item.feedback_type === 'complaint' : view === 'archive' ? complete : !complete;
+  });
+
   const loadFeedback = useCallback(async () => {
     try {
       setError('');
       const response = await api.get<FeedbackItem[]>('/feedback/');
       setFeedback(response.data);
     } catch (err) {
-      setError(getErrorMessage(err, 'Не удалось загрузить обращения.'));
+      setError(getApiErrorMessage(err, 'Не удалось загрузить обращения.'));
     } finally {
       setLoading(false);
     }
@@ -162,7 +164,7 @@ export default function FeedbackPage() {
       setSuccess('Обращение успешно отправлено.');
       await loadFeedback();
     } catch (err) {
-      setError(getErrorMessage(err, 'Не удалось отправить обращение.'));
+      setError(getApiErrorMessage(err, 'Не удалось отправить обращение.'));
     } finally {
       setSubmitting(false);
     }
@@ -188,7 +190,7 @@ export default function FeedbackPage() {
         : 'Ответ отправлен.');
       await loadFeedback();
     } catch (err) {
-      setError(getErrorMessage(err, 'Не удалось отправить сообщение.'));
+      setError(getApiErrorMessage(err, 'Не удалось отправить сообщение.'));
     } finally {
       setBusyId(null);
     }
@@ -207,16 +209,16 @@ export default function FeedbackPage() {
       setSuccess('Статус обращения обновлён.');
       await loadFeedback();
     } catch (err) {
-      setError(getErrorMessage(err, 'Не удалось изменить статус.'));
+      setError(getApiErrorMessage(err, 'Не удалось изменить статус.'));
     } finally {
       setBusyId(null);
     }
   }
 
   return (
-    <section style={{ color: '#20251f' }}>
+    <section style={{ color: 'var(--ink)' }}>
       <div className="welcome-block">
-        <span className="eyebrow">FOODOFFICE</span>
+        <span className="eyebrow">АННОНА СЕРВИС</span>
         <h1>Обратная связь</h1>
         <p>
           {isEmployee
@@ -282,7 +284,7 @@ export default function FeedbackPage() {
             maxLength={10000}
             required
             disabled={submitting}
-            style={{ ...inputStyle, margin: '8px 0 16px', resize: 'vertical' }}
+            style={{ ...inputStyle, margin: '8px 0 16px', resize: 'none' }}
           />
 
           <button type="submit" disabled={submitting} style={{
@@ -300,32 +302,39 @@ export default function FeedbackPage() {
         }}>
           <div>
             <h2 style={{ margin: 0 }}>Список обращений</h2>
-            <p style={{ color: '#747b72', marginBottom: 0 }}>
-              Всего: {feedback.length}
+            <p style={{ color: 'var(--ink-muted)', marginBottom: 0 }}>
+              Всего: {displayedFeedback.length}
             </p>
           </div>
           <button
             type="button"
             onClick={() => void loadFeedback()}
-            style={{ ...buttonStyle, background: '#eef2eb', color: '#315d3b' }}
+            style={{ ...buttonStyle, background: 'var(--accent-soft)', color: 'var(--accent)' }}
           >
             Обновить
           </button>
         </div>
 
+        <nav className="settings-tabs" aria-label="Обращения">
+          <button type="button" className={view === 'active' ? 'active' : ''} onClick={() => setView('active')}>Текущие</button>
+          <button type="button" className={view === 'archive' ? 'active' : ''} onClick={() => setView('archive')}>Архив</button>
+          {user?.role === 'superadmin' && <button type="button" className={view === 'complaints' ? 'active' : ''} onClick={() => setView('complaints')}>Жалобы</button>}
+          {user?.role === 'superadmin' && <button type="button" className={view === 'suggestions' ? 'active' : ''} onClick={() => setView('suggestions')}>Предложения</button>}
+        </nav>
+
         {loading ? (
           <p>Загрузка обращений...</p>
-        ) : feedback.length === 0 ? (
-          <p style={{ color: '#747b72' }}>Обращений пока нет.</p>
+        ) : displayedFeedback.length === 0 ? (
+          <p style={{ color: 'var(--ink-muted)' }}>Обращений пока нет.</p>
         ) : (
           <div style={{ marginTop: 12 }}>
-            {feedback.map((item) => {
+            {displayedFeedback.map((item) => {
               const isOpen = expanded === item.id;
               const allowed = transitions[item.status] || [];
 
               return (
                 <article key={item.id} style={{
-                  borderTop: '1px solid #edf0eb',
+                  borderTop: '1px solid #e9eff7',
                   padding: '18px 0',
                 }}>
                   <button
@@ -340,13 +349,13 @@ export default function FeedbackPage() {
                   >
                     <span style={{ minWidth: 0 }}>
                       <strong style={{ display: 'block' }}>{item.subject}</strong>
-                      <span style={{ color: '#747b72', fontSize: 13 }}>
+                      <span style={{ color: 'var(--ink-muted)', fontSize: 13 }}>
                         #{item.id} · {typeLabels[item.feedback_type]} · {dateLabel(item.created_at)}
                       </span>
                     </span>
                     <span style={{
                       flexShrink: 0, padding: '6px 10px',
-                      borderRadius: 20, background: '#f0f3ed', fontSize: 13,
+                      borderRadius: 20, background: 'var(--accent-soft)', fontSize: 13,
                     }}>
                       {statusLabels[item.status]}
                     </span>
@@ -355,20 +364,20 @@ export default function FeedbackPage() {
                   {isOpen && (
                     <div style={{ marginTop: 18 }}>
                       {item.employee_name && (
-                        <p style={{ color: '#747b72', fontSize: 13 }}>
+                        <p style={{ color: 'var(--ink-muted)', fontSize: 13 }}>
                           Сотрудник: {item.employee_name}
                         </p>
                       )}
 
                       <div style={{
-                        background: '#f7f8f5', borderRadius: 10,
+                        background: 'var(--surface-cool)', borderRadius: 10,
                         padding: 14, whiteSpace: 'pre-wrap', lineHeight: 1.6,
                       }}>
                         {item.message}
                       </div>
 
                       {item.assigned_operator_name && (
-                        <p style={{ color: '#747b72', fontSize: 13 }}>
+                        <p style={{ color: 'var(--ink-muted)', fontSize: 13 }}>
                           Ответственный: {item.assigned_operator_name}
                         </p>
                       )}
@@ -411,19 +420,19 @@ export default function FeedbackPage() {
                       <h3 style={{ margin: '22px 0 12px' }}>Переписка</h3>
 
                       {item.comments.length === 0 ? (
-                        <p style={{ color: '#747b72' }}>Сообщений пока нет.</p>
+                        <p style={{ color: 'var(--ink-muted)' }}>Сообщений пока нет.</p>
                       ) : (
                         <div style={{ display: 'grid', gap: 10 }}>
                           {item.comments.map((comment) => (
                             <div key={comment.id} style={{
                               padding: 13, borderRadius: 10,
-                              background: comment.is_internal ? '#fff7e8' : '#f5f7f3',
-                              border: comment.is_internal ? '1px solid #f0dfb8' : '1px solid #edf0eb',
+                              background: comment.is_internal ? '#fff7e8' : 'var(--surface-cool)',
+                              border: comment.is_internal ? '1px solid #f0dfb8' : '1px solid #e9eff7',
                             }}>
                               <div style={{
                                 display: 'flex', justifyContent: 'space-between',
                                 flexWrap: 'wrap', gap: 8, fontSize: 13,
-                                color: '#747b72',
+                                color: 'var(--ink-muted)',
                               }}>
                                 <strong>{comment.author_name}</strong>
                                 <span>{dateLabel(comment.created_at)}</span>
@@ -491,12 +500,12 @@ export default function FeedbackPage() {
 
                       <h3 style={{ margin: '24px 0 12px' }}>История статусов</h3>
                       {item.status_history.length === 0 ? (
-                        <p style={{ color: '#747b72' }}>История пока пуста.</p>
+                        <p style={{ color: 'var(--ink-muted)' }}>История пока пуста.</p>
                       ) : (
                         <div style={{ display: 'grid', gap: 10 }}>
                           {item.status_history.map((entry) => (
                             <div key={entry.id} style={{
-                              borderLeft: '3px solid #dce5d8',
+                              borderLeft: '3px solid var(--border-cool)',
                               padding: '4px 0 4px 12px',
                             }}>
                               <strong>
@@ -505,7 +514,7 @@ export default function FeedbackPage() {
                                   : ''}
                                 {statusLabels[entry.new_status]}
                               </strong>
-                              <div style={{ color: '#747b72', fontSize: 13 }}>
+                              <div style={{ color: 'var(--ink-muted)', fontSize: 13 }}>
                                 {entry.changed_by_name} · {dateLabel(entry.created_at)}
                               </div>
                               {entry.comment && <p>{entry.comment}</p>}

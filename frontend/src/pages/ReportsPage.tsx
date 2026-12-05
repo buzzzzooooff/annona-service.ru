@@ -1,5 +1,6 @@
+import { useOfficeScope } from '../officeScope';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import type { AxiosError } from 'axios';
 
 import {
@@ -47,6 +48,7 @@ interface OrderRow {
 
 interface DeliveryRow {
   id: number;
+  reference: string;
   date: string;
   organization: string;
   office: string;
@@ -54,6 +56,7 @@ interface DeliveryRow {
   status: string;
   packages_count: number;
   courier: string;
+  is_delayed: boolean;
 }
 
 interface GroupRow {
@@ -145,7 +148,7 @@ function errorMessage(error: unknown) {
       .join('\n');
   }
 
-  return 'Не удалось загрузить отчёт. Проверь соединение с сервером.';
+  return 'Не удалось загрузить отчёт. Проверьте соединение с сервером.';
 }
 
 function money(value: string | number | undefined) {
@@ -194,6 +197,7 @@ export default function ReportsPage() {
     getInitialFilters,
   );
 
+  const { officeId } = useOfficeScope();
   const [report, setReport] = useState<ReportData | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [offices, setOffices] = useState<Office[]>([]);
@@ -221,14 +225,13 @@ export default function ReportsPage() {
     }
   }
 
-  async function loadReport(event?: FormEvent) {
-    event?.preventDefault();
+  async function loadReport(selectedFilters = filters) {
 
     setLoading(true);
     setError('');
 
     try {
-      const data = await getReport(filters);
+      const data = await getReport(officeId ? { ...selectedFilters, office_id: officeId, organization_id: '' } : selectedFilters);
       setReport(data as ReportData);
     } catch (err) {
       setError(errorMessage(err));
@@ -239,11 +242,12 @@ export default function ReportsPage() {
   }
 
   async function handleExport(format: 'excel' | 'pdf') {
+    if (!report) return;
     setExporting(true);
     setError('');
 
     try {
-      await downloadReport(format, filters);
+      await downloadReport(format, report.filters);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -253,12 +257,12 @@ export default function ReportsPage() {
 
   useEffect(() => {
     void loadReferenceData();
-    void loadReport();
   }, []);
+  useEffect(() => { void loadReport(); }, [officeId]);
 
   const filteredOffices = offices.filter(
     (office) =>
-      !filters.organization_id ||
+      Boolean(officeId) || !filters.organization_id ||
       String(office.organization) === filters.organization_id,
   );
 
@@ -268,7 +272,6 @@ export default function ReportsPage() {
     <section className="reports-page">
       <div className="reports-heading">
         <div>
-          <span className="eyebrow">FOODOFFICE</span>
           <h1>Отчёты</h1>
           <p>
             Аналитика заказов, доставок и финансовых показателей.
@@ -296,42 +299,20 @@ export default function ReportsPage() {
         </div>
       </div>
 
-      <form className="reports-filters" onSubmit={loadReport}>
+      <form className="reports-filters" onSubmit={(event) => { event.preventDefault(); void loadReport(); }}>
+        <fieldset className="reports-date-range">
+          <legend>Период отчёта</legend>
+          <label>С<input type="date" required value={filters.date_from} max={filters.date_to || undefined}
+            onChange={(event) => setFilters({ ...filters, date_from: event.target.value })} /></label>
+          <label>По<input type="date" required value={filters.date_to} min={filters.date_from || undefined}
+            onChange={(event) => setFilters({ ...filters, date_to: event.target.value })} /></label>
+        </fieldset>
         <div className="reports-filter-grid">
-          <label>
-            Дата с
-            <input
-              type="date"
-              value={filters.date_from}
-              onChange={(event) =>
-                setFilters({
-                  ...filters,
-                  date_from: event.target.value,
-                })
-              }
-              required
-            />
-          </label>
-
-          <label>
-            Дата по
-            <input
-              type="date"
-              value={filters.date_to}
-              onChange={(event) =>
-                setFilters({
-                  ...filters,
-                  date_to: event.target.value,
-                })
-              }
-              required
-            />
-          </label>
-
           <label>
             Организация
             <select
-              value={filters.organization_id ?? ''}
+              value={officeId ? String(offices.find((office) => String(office.id) === officeId)?.organization ?? '') : filters.organization_id ?? ''}
+              disabled={Boolean(officeId)}
               onChange={(event) =>
                 setFilters({
                   ...filters,
@@ -355,7 +336,8 @@ export default function ReportsPage() {
           <label>
             Офис
             <select
-              value={filters.office_id ?? ''}
+              value={officeId || filters.office_id || ''}
+              disabled={Boolean(officeId)}
               onChange={(event) =>
                 setFilters({
                   ...filters,
@@ -405,7 +387,11 @@ export default function ReportsPage() {
           <button
             className="report-button secondary"
             type="button"
-            onClick={() => setFilters(getInitialFilters())}
+            onClick={() => {
+              const initial = getInitialFilters();
+              setFilters(initial);
+              void loadReport(initial);
+            }}
           >
             Сбросить фильтры
           </button>
@@ -421,8 +407,8 @@ export default function ReportsPage() {
       {!loading && report && (
         <>
           <div className="reports-period">
-            Период отчёта: {report.filters.date_from} —{' '}
-            {report.filters.date_to}
+            Сформировано за {new Date(`${report.filters.date_from}T00:00`).toLocaleDateString('ru-RU')}
+            {' — '}{new Date(`${report.filters.date_to}T00:00`).toLocaleDateString('ru-RU')}
           </div>
 
           <div className="reports-metrics">
@@ -638,13 +624,14 @@ export default function ReportsPage() {
                   <tbody>
                     {report.deliveries.map((delivery) => (
                       <tr key={delivery.id}>
-                        <td>#{delivery.id}</td>
+                        <td>{delivery.reference}</td>
                         <td>{delivery.date}</td>
                         <td>{delivery.organization}</td>
                         <td>{delivery.office}</td>
                         <td>{delivery.kitchen}</td>
                         <td>
                           <StatusBadge status={delivery.status} />
+                          {delivery.is_delayed && delivery.status !== 'delayed' && <span className="reports-delayed">С задержкой</span>}
                         </td>
                         <td>{delivery.packages_count}</td>
                         <td>{delivery.courier || '—'}</td>

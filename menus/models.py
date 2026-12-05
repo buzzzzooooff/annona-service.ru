@@ -7,7 +7,19 @@ class Menu(models.Model):
         'organizations.Organization',
         on_delete=models.PROTECT,
         related_name='menus',
+        null=True, blank=True,
         verbose_name='Организация'
+    )
+
+    kitchen = models.ForeignKey(
+        'organizations.Kitchen', on_delete=models.PROTECT,
+        related_name='planned_menus', null=True, blank=True,
+        verbose_name='Кухня',
+    )
+
+    office = models.ForeignKey(
+        'organizations.Office', on_delete=models.PROTECT,
+        null=True, blank=True, related_name='menus',
     )
 
     date = models.DateField(
@@ -25,6 +37,8 @@ class Menu(models.Model):
         verbose_name='Опубликовано'
     )
 
+    is_archived = models.BooleanField(default=False, editable=False)
+
     created_at = models.DateTimeField(
         auto_now_add=True,
         verbose_name='Дата создания'
@@ -36,13 +50,15 @@ class Menu(models.Model):
         ordering = ['-date']
         constraints = [
             models.UniqueConstraint(
-                fields=['organization', 'date'],
+                fields=['organization', 'date'], condition=models.Q(office__isnull=True),
                 name='unique_menu_per_org_date'
-            )
+            ),
+            models.UniqueConstraint(fields=['kitchen', 'date'], condition=models.Q(office__isnull=True), name='unique_menu_per_kitchen_date'),
+            models.UniqueConstraint(fields=['office', 'date'], name='unique_menu_per_office_date'),
         ]
 
     def __str__(self):
-        return f'{self.organization.name} — {self.date}'
+        return f'{self.kitchen or self.organization} — {self.date}'
 
 
 class MenuItem(models.Model):
@@ -65,6 +81,11 @@ class MenuItem(models.Model):
         decimal_places=2,
         validators=[MinValueValidator(0)],
         verbose_name='Цена в меню'
+    )
+
+    planned_stock = models.ForeignKey(
+        'KitchenStock', on_delete=models.PROTECT, null=True, blank=True,
+        related_name='planned_menu_items',
     )
 
     stock_quantity = models.PositiveIntegerField(
@@ -95,6 +116,7 @@ class MenuItem(models.Model):
 
         if (
             self.menu_id
+            and self.menu.organization_id is not None
             and self.organization_product_id
             and self.menu.organization_id
             != self.organization_product.organization_id

@@ -5,6 +5,8 @@ export interface KitchenProduct {
   organization_product_id: number;
   product_name: string;
   organization_name: string;
+  office_id?: number | null;
+  office_name?: string | null;
   price: string;
   is_active: boolean;
 }
@@ -31,6 +33,7 @@ export interface KitchenStockItem {
   organization_product_id: number;
   product_name: string;
   organization_name: string;
+  office_name?: string | null;
   price: string;
   stock_id: number | null;
   prepared_quantity: number;

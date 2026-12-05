@@ -5,6 +5,12 @@ from .models import Order, OrderItem, OrderStatusHistory
 
 
 class OrderItemSerializer(serializers.ModelSerializer):
+    photo = serializers.ImageField(
+        source='menu_item.organization_product.product.photo', read_only=True,
+    )
+    is_halal = serializers.BooleanField(
+        source='menu_item.organization_product.product.is_halal', read_only=True,
+    )
     subtotal = serializers.DecimalField(
         max_digits=12,
         decimal_places=2,
@@ -17,8 +23,11 @@ class OrderItemSerializer(serializers.ModelSerializer):
             'id',
             'menu_item',
             'product_name',
+            'photo',
+            'is_halal',
             'price',
             'quantity',
+            'is_unavailable',
             'subtotal',
         ]
         read_only_fields = [
@@ -52,6 +61,13 @@ class OrderStatusHistorySerializer(serializers.ModelSerializer):
 
 
 class OrderSerializer(serializers.ModelSerializer):
+    can_restore_delivery_status = serializers.SerializerMethodField()
+
+    def get_can_restore_delivery_status(self, order):
+        return order.status in (Order.Status.ON_THE_WAY, Order.Status.ARRIVED) and not any(
+            package.is_active for package in order.delivery_packages.all()
+        )
+
     items = OrderItemSerializer(many=True, read_only=True)
     status_history = OrderStatusHistorySerializer(many=True, read_only=True)
     employee_name = serializers.SerializerMethodField()
@@ -86,6 +102,7 @@ class OrderSerializer(serializers.ModelSerializer):
             'comment',
             'items',
             'status_history',
+            'can_restore_delivery_status',
             'created_at',
             'updated_at',
         ]
@@ -95,8 +112,13 @@ class OrderSerializer(serializers.ModelSerializer):
         return obj.employee.get_full_name() or obj.employee.username
 
 
+class OrderCommentSerializer(serializers.Serializer):
+    comment = serializers.CharField(allow_blank=True, max_length=2000)
+
+
 class CreateOrderSerializer(serializers.Serializer):
     menu_id = serializers.IntegerField(min_value=1)
+    checkout_revision = serializers.RegexField(r'^[0-9a-f]{64}$')
     items = serializers.ListField(
         child=serializers.DictField(),
         allow_empty=False,

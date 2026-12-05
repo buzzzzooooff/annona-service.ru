@@ -170,7 +170,7 @@ def create_excel_report(data):
 
     deliveries_sheet = workbook.create_sheet('Доставки')
     deliveries_sheet.append([
-        'ID',
+        'Код доставки',
         'Дата',
         'Организация',
         'Офис',
@@ -182,7 +182,7 @@ def create_excel_report(data):
 
     for delivery in data['deliveries']:
         deliveries_sheet.append([
-            delivery['id'],
+            delivery['reference'],
             delivery['date'],
             delivery['organization'],
             delivery['office'],
@@ -428,7 +428,7 @@ def create_pdf_report(data):
     story.append(Paragraph('Доставки', heading_style))
 
     delivery_table_data = [[
-        'ID',
+        'Код доставки',
         'Дата',
         'Организация',
         'Офис',
@@ -439,7 +439,7 @@ def create_pdf_report(data):
 
     for delivery in data['deliveries']:
         delivery_table_data.append([
-            str(delivery['id']),
+            Paragraph(escape(delivery['reference']), normal_style),
             delivery['date'],
             Paragraph(escape(delivery['organization']), normal_style),
             Paragraph(escape(delivery['office']), normal_style),
@@ -452,11 +452,11 @@ def create_pdf_report(data):
         delivery_table_data,
         repeatRows=1,
         colWidths=[
-            12 * mm,
+            34 * mm,
             22 * mm,
-            48 * mm,
             40 * mm,
-            40 * mm,
+            33 * mm,
+            33 * mm,
             28 * mm,
             18 * mm,
         ],

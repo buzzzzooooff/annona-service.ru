@@ -1,4 +1,4 @@
-from datetime import date, datetime, time, timezone as datetime_timezone
+from datetime import date, datetime, time, timedelta, timezone as datetime_timezone
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -8,6 +8,7 @@ from django.test import TestCase
 
 from catalog.models import OrganizationProduct, Product, ProductCategory
 from employees.models import EmployeeProfile
+from menus.checkout import checkout_revision
 from menus.models import Menu, MenuItem
 from orders.models import Order, OrderItem, OrderStatusHistory
 from orders.services import create_order
@@ -73,7 +74,7 @@ class CreateOrderTests(TestCase):
         )
 
         self.daily_limit = DailyLimit.objects.create(
-            organization=self.organization,
+            office=self.office,
             amount=Decimal("1000.00"),
         )
 
@@ -98,6 +99,26 @@ class CreateOrderTests(TestCase):
                 comment="Тестовый комментарий",
             )
 
+    def test_windows_open_exactly_at_office_local_time(self):
+        schedule = OfficeSchedule.objects.get(office=self.office)
+        schedule.order_open_time = time(10)
+        schedule.save(update_fields=['order_open_time'])
+        items = [{"menu_item_id": self.menu_item.pk, "quantity": 1}]
+
+        for zone, utc_hour in (("Europe/Moscow", 7), ("Asia/Yekaterinburg", 5)):
+            with self.subTest(zone=zone):
+                self.office.timezone = zone
+                self.office.save(update_fields=["timezone"])
+                opens = datetime.combine(self.today, time(utc_hour), tzinfo=datetime_timezone.utc)
+                for outside in (opens - timedelta(seconds=1), opens + timedelta(hours=1)):
+                    with patch("orders.services.timezone.now", return_value=outside):
+                        with self.assertRaisesMessage(ValidationError, "Сейчас приём заказов закрыт."):
+                            create_order(employee=self.employee, menu=self.menu, items=items)
+                with patch("orders.services.timezone.now", return_value=opens):
+                    order = create_order(employee=self.employee, menu=self.menu, items=items)
+                    self.assertEqual(order.order_date, self.today)
+                    order.delete()
+
     def test_creates_order_and_saves_price_snapshot(self):
         order = self.create_with_fixed_time()
 
@@ -120,6 +141,25 @@ class CreateOrderTests(TestCase):
                 changed_by=self.employee,
             ).exists()
         )
+
+    def test_checkout_can_select_one_dish_from_a_larger_menu(self):
+        product = Product.objects.create(name="Второе блюдо", category=self.category, weight_grams=150)
+        listing = OrganizationProduct.objects.create(
+            organization=self.organization, product=product, price=200,
+        )
+        other = MenuItem.objects.create(menu=self.menu, organization_product=listing, price=200)
+        self.menu_item.refresh_from_db()
+        other.refresh_from_db()
+        revision = checkout_revision(self.menu, [self.menu_item, other])
+        with patch("orders.services.timezone.now", return_value=self.fixed_now):
+            order = create_order(
+                employee=self.employee,
+                menu=self.menu,
+                items=[{"menu_item_id": self.menu_item.pk, "quantity": 1}],
+                expected_revision=revision,
+            )
+        self.assertEqual(list(order.items.values_list("menu_item_id", flat=True)), [self.menu_item.pk])
+        self.assertEqual(order.total_amount, Decimal("175.00"))
 
     def test_rejects_second_order_for_same_day(self):
         self.create_with_fixed_time()
@@ -195,7 +235,7 @@ class CreateOrderTests(TestCase):
         )
         return employee
 
-    def test_daily_limit_is_shared_by_all_employees_of_organization(self):
+    def test_daily_limit_is_shared_by_all_employees_of_office(self):
         self.daily_limit.amount = Decimal("500.00")
         self.daily_limit.save(update_fields=["amount"])
 
@@ -220,7 +260,33 @@ class CreateOrderTests(TestCase):
             1,
         )
 
-    def test_cancelled_order_releases_organization_daily_budget(self):
+    def test_each_office_has_its_own_daily_budget(self):
+        self.daily_limit.amount = Decimal("350.00")
+        self.daily_limit.save(update_fields=["amount"])
+        self.create_with_fixed_time()
+
+        other_office = Office.objects.create(
+            organization=self.organization, name="Второй офис",
+            city="Москва", address="Тестовый адрес",
+        )
+        DailyLimit.objects.create(office=other_office, amount=Decimal("175.00"))
+        OfficeSchedule.objects.create(
+            office=other_office, weekday=self.today.weekday(), is_working_day=True,
+            order_open_time=time(8), order_close_time=time(11),
+        )
+        second_employee = self.create_second_employee()
+        EmployeeProfile.objects.filter(user=second_employee).update(office=other_office)
+
+        with patch("orders.services.timezone.now", return_value=self.fixed_now):
+            order = create_order(
+                employee=second_employee, menu=self.menu,
+                items=[{"menu_item_id": self.menu_item.pk, "quantity": 1}],
+            )
+
+        self.assertEqual(order.office, other_office)
+        self.assertEqual(order.total_amount, Decimal("175.00"))
+
+    def test_cancelled_order_releases_office_daily_budget(self):
         self.daily_limit.amount = Decimal("350.00")
         self.daily_limit.save(update_fields=["amount"])
 
@@ -261,6 +327,7 @@ class CreateOrderSerializerValidationTests(TestCase):
     def test_rejects_boolean_menu_item_id(self):
         serializer = CreateOrderSerializer(data={
             'menu_id': 1,
+            'checkout_revision': 'a' * 64,
             'items': [{'menu_item_id': True, 'quantity': 1}],
         })
         self.assertFalse(serializer.is_valid())
@@ -268,6 +335,7 @@ class CreateOrderSerializerValidationTests(TestCase):
     def test_rejects_boolean_quantity(self):
         serializer = CreateOrderSerializer(data={
             'menu_id': 1,
+            'checkout_revision': 'a' * 64,
             'items': [{'menu_item_id': 1, 'quantity': True}],
         })
         self.assertFalse(serializer.is_valid())
@@ -275,6 +343,7 @@ class CreateOrderSerializerValidationTests(TestCase):
     def test_rejects_fractional_quantity(self):
         serializer = CreateOrderSerializer(data={
             'menu_id': 1,
+            'checkout_revision': 'a' * 64,
             'items': [{'menu_item_id': 1, 'quantity': 1.5}],
         })
         self.assertFalse(serializer.is_valid())
@@ -282,6 +351,7 @@ class CreateOrderSerializerValidationTests(TestCase):
     def test_accepts_integer_values_and_integer_strings(self):
         serializer = CreateOrderSerializer(data={
             'menu_id': 1,
+            'checkout_revision': 'a' * 64,
             'items': [
                 {'menu_item_id': 1, 'quantity': 2},
                 {'menu_item_id': '2', 'quantity': '3'},

@@ -111,7 +111,7 @@ class OrganizationProductListView(generics.ListAPIView):
         queryset = OrganizationProduct.objects.select_related(
             'organization',
             'product',
-        )
+        ).filter(office__isnull=True)
 
         user = self.request.user
 
@@ -158,39 +158,8 @@ class OrganizationProductCreateView(generics.CreateAPIView):
     queryset = OrganizationProduct.objects.all()
 
     def perform_create(self, serializer):
-        if self.request.user.role not in ('operator', 'superadmin'):
-            raise PermissionDenied('Недостаточно прав.')
-
-        organization = serializer.validated_data['organization']
-
-        if self.request.user.role == 'operator':
-            profile = get_object_or_404(
-                KitchenOperatorProfile,
-                user=self.request.user,
-            )
-
-            if not profile.kitchen.is_active:
-                raise PermissionDenied(
-                    'Неактивная кухня не может изменять каталог.'
-                )
-
-            if not organization.is_active:
-                raise PermissionDenied(
-                    'Нельзя добавлять блюда для неактивной организации.'
-                )
-
-            product = serializer.validated_data['product']
-            if not product.is_active:
-                raise PermissionDenied(
-                    'Нельзя добавлять неактивное блюдо.'
-                )
-
-            if not profile.kitchen.organizations.filter(
-                pk=organization.pk,
-                is_active=True,
-            ).exists():
-                raise PermissionDenied('Нет доступа к организации.')
-
+        if self.request.user.role != 'superadmin':
+            raise PermissionDenied('Цены настраивает главный администратор.')
         serializer.save()
 
 
@@ -202,39 +171,9 @@ class OrganizationProductDetailView(
     queryset = OrganizationProduct.objects.select_related(
         'organization',
         'product',
-    )
+    ).filter(office__isnull=True)
 
     def check_object_permissions(self, request, obj):
         super().check_object_permissions(request, obj)
-
-        if request.user.role == 'superadmin':
-            return
-
-        if request.user.role != 'operator':
-            raise PermissionDenied('Недостаточно прав.')
-
-        profile = get_object_or_404(
-            KitchenOperatorProfile,
-            user=request.user,
-        )
-
-        if not profile.kitchen.is_active:
-            raise PermissionDenied(
-                'Неактивная кухня не может изменять каталог.'
-            )
-
-        if (
-            not obj.organization.is_active
-            or not obj.product.is_active
-        ):
-            raise PermissionDenied(
-                'Нельзя изменять позицию неактивной организации или блюда.'
-            )
-
-        if not profile.kitchen.organizations.filter(
-            pk=obj.organization_id,
-            is_active=True,
-        ).exists():
-            raise PermissionDenied(
-                'Нет доступа к блюду этой организации.'
-            )
+        if request.user.role != 'superadmin':
+            raise PermissionDenied('Цены настраивает главный администратор.')

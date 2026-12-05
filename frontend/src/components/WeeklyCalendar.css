@@ -1,0 +1,49 @@
+.weekly-calendar {
+  padding: clamp(10px, 2vw, 16px);
+  border: 1px solid var(--border-cool);
+  border-radius: 14px;
+  background: white;
+}
+.weekly-calendar-header, .weekly-calendar-controls, .weekly-calendar-header label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.weekly-calendar-header { justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.weekly-calendar-controls button, .weekly-calendar-days button, .weekly-calendar input {
+  color: var(--ink);
+  background: white;
+  border: 1px solid var(--border-cool);
+  border-radius: 8px;
+  padding: 8px;
+}
+.weekly-calendar-controls button { display: grid; place-items: center; }
+.weekly-calendar-header label { font-size: 13px; flex-wrap: wrap; }
+.weekly-calendar-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 14px;
+}
+.weekly-calendar-days button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-height: 82px;
+  overflow-wrap: anywhere;
+}
+.weekly-calendar-days strong { font-size: 20px; }
+.weekly-calendar-days small { color: var(--ink-muted); }
+.calendar-caption-short { display: none; }
+.weekly-calendar button:hover:not(:disabled) { border-color: var(--accent); }
+.weekly-calendar button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+@media (max-width: 700px) {
+  .weekly-calendar-days { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .weekly-calendar-controls { gap: 5px; font-size: 13px; min-width: 0; text-align: center; }
+  .weekly-calendar-days button { min-height: 73px; padding: 5px 2px; overflow-wrap: normal; }
+  .weekly-calendar-days small { font-size: 10px; }
+  .calendar-caption-full { display: none; }
+  .calendar-caption-short { display: inline; }
+}
+.weekly-calendar-days small[data-tone="available"] { background: #e2f5ea; color: #17613c; border-radius: 6px; padding: 2px 5px; }
+.weekly-calendar-days small[data-tone="past"] { background: #edf0f4; color: #596575; border-radius: 6px; padding: 2px 5px; }

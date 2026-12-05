@@ -6,6 +6,8 @@ from django.db import models
 class Notification(models.Model):
 
     class Type(models.TextChoices):
+        DELIVERY_STATUS_CHANGED = 'delivery_status_changed', 'Статус доставки изменился'
+        DELIVERY_TIME_CHANGED = 'delivery_time_changed', 'Время доставки изменилось'
         DELIVERY_DELAYED = 'delivery_delayed', 'Задержка доставки'
         ORDER_ACCEPTED = 'order_accepted', 'Заказ принят'
         ORDER_PREPARING = 'order_preparing', 'Заказ готовится'
@@ -13,6 +15,7 @@ class Notification(models.Model):
         ORDER_READY = 'order_ready', 'Заказ готов'
         ORDER_ON_THE_WAY = 'order_on_the_way', 'Заказ в пути'
         ORDER_ARRIVED = 'order_arrived', 'Заказ прибыл'
+        ORDER_ISSUE = 'order_issue', 'Проблема с заказом'
         ORDER_CANCELLED = 'order_cancelled', 'Заказ отменён'
 
     user = models.ForeignKey(
@@ -74,12 +77,12 @@ class Notification(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=['user', 'delivery', 'notification_type'],
-                condition=models.Q(delivery__isnull=False),
+                condition=models.Q(delivery__isnull=False) & ~models.Q(notification_type__in=['delivery_time_changed', 'delivery_status_changed']),
                 name='unique_user_delivery_notification_type',
             ),
             models.UniqueConstraint(
                 fields=['user', 'order', 'notification_type'],
-                condition=models.Q(order__isnull=False),
+                condition=models.Q(order__isnull=False) & ~models.Q(notification_type='order_issue'),
                 name='unique_user_order_notification_type',
             ),
         ]

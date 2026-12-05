@@ -69,3 +69,15 @@ export async function updateOrganizationProduct(
 ) {
   return api.patch(`/catalog/organization-products/${id}/`, data);
 }
+
+export async function getOfficePrices(office: number) {
+  return (await api.get('/catalog/office-prices/', { params: { office } })).data;
+}
+
+export async function createOfficePrice(data: { office: number; product: number; price: string; is_available: boolean }) {
+  return api.post('/catalog/office-prices/', data);
+}
+
+export async function updateOfficePrice(id: number, data: { price: string; is_available: boolean }) {
+  return api.patch(`/catalog/office-prices/${id}/`, data);
+}

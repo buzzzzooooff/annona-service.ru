@@ -13,7 +13,7 @@ import type { AuthResponse, User } from './types';
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  login: (identifier: string, password: string, employee?: boolean) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -34,14 +34,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const login = async (username: string, password: string) => {
+  const login = async (identifier: string, password: string, employee = false) => {
     await getCsrfToken();
-    const response = await api.post<AuthResponse>('/auth/login/', {
-      username,
-      password,
-    });
+    const response = employee
+      ? await api.post<AuthResponse>('/auth/employee/login/', { employee_number: identifier, password })
+      : await api.post<AuthResponse>('/auth/login/', { username: identifier, password });
 
-    setUser(response.data.user);
+    const authenticatedUser = response.data.user;
+    setUser(authenticatedUser);
   };
 
   const logout = async () => {

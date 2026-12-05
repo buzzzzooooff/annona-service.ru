@@ -2,11 +2,12 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
+from django.db.models import Exists, OuterRef
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from orders.models import Order
-from deliveries.models import Delivery
+from deliveries.models import Delivery, DeliveryStatusHistory
 
 
 ZERO = Decimal('0.00')
@@ -160,6 +161,9 @@ def build_report_data(params):
 
     deliveries_queryset = (
         Delivery.objects
+        .annotate(was_marked_delayed=Exists(DeliveryStatusHistory.objects.filter(
+            delivery_id=OuterRef('pk'), new_status=Delivery.Status.DELAYED,
+        )))
         .select_related(
             'kitchen',
             'organization',
@@ -285,6 +289,7 @@ def build_report_data(params):
     kitchen_groups = {}
 
     delivery_rows = []
+    delayed_deliveries_count = 0
 
     for delivery in deliveries:
         delivery_status_groups[delivery.status] += 1
@@ -305,16 +310,27 @@ def build_report_data(params):
             delivery.package_count or 0
         )
 
-        if delivery.status == 'delayed':
+        was_postponed = (
+            delivery.original_planned_arrival is not None
+            and delivery.planned_arrival > delivery.original_planned_arrival
+        )
+        is_delayed = delivery.status == Delivery.Status.DELAYED or (
+            delivery.status != Delivery.Status.CANCELLED
+            and (delivery.was_marked_delayed or was_postponed)
+        )
+        if is_delayed:
+            delayed_deliveries_count += 1
             kitchen_groups[kitchen_id]['delayed_count'] += 1
 
         delivery_rows.append({
             'id': delivery.id,
+            'reference': delivery.reference,
             'date': delivery.delivery_date.isoformat(),
             'organization': delivery.organization.name,
             'office': delivery.office.name,
             'kitchen': delivery.kitchen.name,
             'status': delivery.status,
+            'is_delayed': is_delayed,
             'packages_count': delivery.package_count or 0,
             'courier': delivery.courier_name or '',
         })
@@ -337,10 +353,7 @@ def build_report_data(params):
             cancelled_orders_amount
         ),
         'deliveries_count': len(deliveries),
-        'delayed_deliveries_count': delivery_status_groups.get(
-            'delayed',
-            0,
-        ),
+        'delayed_deliveries_count': delayed_deliveries_count,
     }
 
     serialized_filters = {

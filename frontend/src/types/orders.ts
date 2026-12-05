@@ -12,8 +12,11 @@ export interface OrderItem {
   id: number;
   menu_item: number;
   product_name: string;
+  photo: string | null;
+  is_halal: boolean;
   price: string;
   quantity: number;
+  is_unavailable: boolean;
   subtotal: string;
 }
 
@@ -39,6 +42,7 @@ export interface Order {
   menu_title: string;
   order_date: string;
   status: OrderStatus;
+  can_restore_delivery_status?: boolean;
   total_amount: string;
   comment: string;
   items: OrderItem[];

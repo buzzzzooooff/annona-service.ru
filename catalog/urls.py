@@ -1,6 +1,8 @@
 
 from django.urls import path
 
+from .office_prices import OfficePriceDetail, OfficePriceList
+
 from .views import (
     ProductCategoryListView,
     ProductCategoryCreateView,
@@ -14,6 +16,8 @@ from .views import (
 )
 
 urlpatterns = [
+    path('office-prices/', OfficePriceList.as_view()),
+    path('office-prices/<int:pk>/', OfficePriceDetail.as_view()),
     path(
         'categories/',
         ProductCategoryListView.as_view(),
@@ -63,6 +67,8 @@ urlpatterns = [
 
 from django.urls import path
 
+from .office_prices import OfficePriceDetail, OfficePriceList
+
 from .views import (
     ProductCategoryListView,
     ProductCategoryCreateView,
@@ -76,6 +82,8 @@ from .views import (
 )
 
 urlpatterns = [
+    path('office-prices/', OfficePriceList.as_view()),
+    path('office-prices/<int:pk>/', OfficePriceDetail.as_view()),
     path(
         'categories/',
         ProductCategoryListView.as_view(),

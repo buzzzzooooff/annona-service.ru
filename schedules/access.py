@@ -32,9 +32,8 @@ def get_accessible_offices(user):
             return Office.objects.none()
 
         return Office.objects.filter(
-            organization__in=profile.kitchen.organizations.filter(
-                is_active=True,
-            ),
+            kitchen=profile.kitchen,
+            organization__is_active=True,
             is_active=True,
         ).distinct()
 

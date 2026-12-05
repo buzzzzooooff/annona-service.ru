@@ -2,9 +2,16 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
 :root {
+  --accent: #205ac0;
+  --accent-hover: #19479b;
+  --accent-soft: #e8f1ff;
+  --surface-cool: #f3f7fd;
+  --border-cool: #dce5f1;
+  --ink: #172a46;
+  --ink-muted: #52657e;
   font-family: 'Inter', sans-serif;
-  color: #20251f;
-  background: #f6f7f4;
+  color: var(--ink);
+  background: var(--surface-cool);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;

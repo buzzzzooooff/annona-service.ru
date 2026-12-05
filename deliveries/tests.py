@@ -35,20 +35,21 @@ class DeliveryServiceTests(TestCase):
             inn='1234567890',
         )
 
-        cls.office = Office.objects.create(
-            organization=cls.organization,
-            name='Главный офис',
-            city='Москва',
-            address='Тестовый адрес',
-            timezone='Europe/Moscow',
-        )
-
         cls.kitchen = Kitchen.objects.create(
             name='Тестовая кухня',
             city='Москва',
             address='Тестовый адрес кухни',
         )
         cls.kitchen.organizations.add(cls.organization)
+
+        cls.office = Office.objects.create(
+            organization=cls.organization,
+            kitchen=cls.kitchen,
+            name='Главный офис',
+            city='Москва',
+            address='Тестовый адрес',
+            timezone='Europe/Moscow',
+        )
 
         cls.user = User.objects.create_user(
             username='delivery_test_admin',
@@ -100,6 +101,51 @@ class DeliveryServiceTests(TestCase):
             stock_quantity=100,
             is_available=True,
         )
+
+    def test_append_new_order_and_notify_every_employee_when_arrival_changes(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from deliveries.services import create_delivery, update_delivery_planned_arrival
+        from notifications.models import Notification
+
+        first = self.create_order(1, status=Order.Status.NEW)
+        second = self.create_order(2, status=Order.Status.NEW)
+        arrival = timezone.now() + timedelta(days=1)
+        fields = dict(kitchen=self.kitchen, organization=self.organization, office=self.office,
+                      delivery_date=self.test_date, changed_by=self.user)
+        delivery = create_delivery(**fields, orders=[first], planned_arrival=arrival)
+        appended = create_delivery(**fields, orders=[second], planned_arrival=None, append=True)
+        self.assertEqual(delivery.pk, appended.pk)
+        self.assertEqual(appended.package_count, 2)
+        self.assertEqual(set(appended.packages.values_list('package_number', flat=True)), {1, 2})
+        for shift in (1, 2):
+            update_delivery_planned_arrival(delivery, arrival + timedelta(hours=shift))
+        notifications = Notification.objects.filter(
+            delivery=delivery, notification_type=Notification.Type.DELIVERY_TIME_CHANGED,
+        )
+        self.assertEqual(notifications.count(), 4)
+        self.assertSetEqual(set(notifications.values_list('user_id', flat=True)), {first.employee_id, second.employee_id})
+
+    def test_undo_dispatch_returns_orders_to_ready(self):
+        from deliveries.services import undo_delivery_status
+
+        order = self.create_order(1)
+        delivery = create_delivery(
+            kitchen=self.kitchen, organization=self.organization, office=self.office,
+            delivery_date=self.test_date, changed_by=self.user,
+            orders=[order], planned_arrival=timezone.now(),
+        )
+        for status in (Delivery.Status.PREPARING, Delivery.Status.READY, Delivery.Status.ON_THE_WAY):
+            delivery = change_delivery_status(delivery, status, self.user)
+        self.assertIsNotNone(delivery.actual_departure)
+        delivery = undo_delivery_status(delivery, Delivery.Status.READY, self.user)
+        order.refresh_from_db()
+        self.assertEqual(delivery.status, Delivery.Status.READY)
+        self.assertIsNone(delivery.actual_departure)
+        self.assertEqual(order.status, Order.Status.READY)
+        self.assertTrue(delivery.packages.get().is_active)
+        with self.assertRaisesMessage(ValidationError, 'Статус доставки изменился'):
+            undo_delivery_status(delivery, Delivery.Status.ON_THE_WAY, self.user)
 
     def create_order(self, number, status=Order.Status.READY):
         employee = User.objects.create_user(
@@ -199,6 +245,18 @@ class DeliveryServiceTests(TestCase):
             self.create_delivery([order])
 
         self.assertEqual(Delivery.objects.count(), 0)
+
+    def test_rejects_delivery_for_office_assigned_to_another_kitchen(self):
+        order = self.create_order(9103)
+        other_kitchen = Kitchen.objects.create(name='Другая кухня')
+        other_kitchen.organizations.add(self.organization)
+        self.office.kitchen = other_kitchen
+        self.office.save(update_fields=['kitchen'])
+
+        with self.assertRaisesMessage(ValidationError, 'Этот офис не закреплён'):
+            self.create_delivery([order])
+
+        self.assertFalse(Delivery.objects.exists())
 
     def test_order_status_cannot_bypass_active_delivery(self):
         order = self.create_order(9104)
@@ -342,6 +400,23 @@ class DeliveryServiceTests(TestCase):
         )
         self.assertEqual(delivery.status_history.count(), 3)
 
+    def test_confirmed_departure_prepares_only_its_packages_and_notifies_employee(self):
+        order = self.create_order(991, status=Order.Status.NEW)
+        unrelated = self.create_order(992, status=Order.Status.NEW)
+        delivery = self.create_delivery([order])
+        change_delivery_status(delivery, Delivery.Status.PREPARING, self.user)
+        change_delivery_status(delivery, Delivery.Status.READY, self.user)
+        change_delivery_status(delivery, Delivery.Status.ON_THE_WAY, self.user, prepare_orders=True)
+        order.refresh_from_db()
+        unrelated.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.ON_THE_WAY)
+        self.assertEqual(unrelated.status, Order.Status.NEW)
+        latest = Notification.objects.filter(
+            delivery=delivery, user=order.employee, notification_type=Notification.Type.DELIVERY_STATUS_CHANGED,
+        ).first()
+        self.assertIn(delivery.reference, latest.message)
+        self.assertFalse(Notification.objects.filter(delivery=delivery, user=unrelated.employee).exists())
+
     def test_delivery_can_depart_when_all_orders_are_ready(self):
         order1 = self.create_order(1)
         order2 = self.create_order(2)
@@ -469,6 +544,86 @@ class DeliveryServiceTests(TestCase):
         )
 
 
+    def test_operator_can_exclude_unavailable_order_and_dispatch_ready_order(self):
+        ready_order = self.create_order(9911)
+        unavailable_order = self.create_order(9912, status=Order.Status.PREPARING)
+        delivery = self.create_delivery([ready_order, unavailable_order])
+        operator = User.objects.create_user(username='issue-operator', role='operator')
+        KitchenOperatorProfile.objects.create(user=operator, kitchen=self.kitchen)
+        client = APIClient()
+        client.force_authenticate(operator)
+        response = client.post(
+            f'/api/orders/{unavailable_order.pk}/issue/',
+            {'message': 'Сегодня заказ доставить не получится.', 'cancel': True},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        unavailable_order.refresh_from_db()
+        delivery.refresh_from_db()
+        self.assertEqual(unavailable_order.status, Order.Status.CANCELLED)
+        self.assertEqual(delivery.package_count, 1)
+        self.assertFalse(delivery.packages.get(order=unavailable_order).is_active)
+        self.assertTrue(Notification.objects.filter(
+            order=unavailable_order, user=unavailable_order.employee,
+            notification_type=Notification.Type.ORDER_ISSUE,
+        ).exists())
+
+        for target in (Delivery.Status.PREPARING, Delivery.Status.READY, Delivery.Status.ON_THE_WAY):
+            delivery = change_delivery_status(delivery, target, operator)
+        ready_order.refresh_from_db()
+        self.assertEqual(ready_order.status, Order.Status.ON_THE_WAY)
+
+    def test_operator_can_exclude_one_dish_from_order(self):
+        order = self.create_order(9916, status=Order.Status.PREPARING)
+        removed = order.items.get()
+        OrderItem.objects.create(
+            order=order, menu_item=self.menu_item, product_name='Второе блюдо',
+            price=Decimal('250.00'), quantity=1,
+        )
+        order.total_amount = Decimal('600.00')
+        order.save(update_fields=['total_amount'])
+        operator = User.objects.create_user(username='dish-issue-operator', role='operator')
+        KitchenOperatorProfile.objects.create(user=operator, kitchen=self.kitchen)
+        client = APIClient()
+        client.force_authenticate(operator)
+        response = client.post(
+            f'/api/orders/{order.pk}/issue/',
+            {'message': 'Одно блюдо недоступно.', 'item': removed.pk},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        order.refresh_from_db()
+        removed.refresh_from_db()
+        self.assertTrue(removed.is_unavailable)
+        self.assertTrue(removed.stock_released)
+        self.assertEqual(order.total_amount, Decimal('250.00'))
+        self.assertEqual(order.status, Order.Status.PREPARING)
+        self.assertTrue(Notification.objects.filter(order=order, user=order.employee).exists())
+
+    def test_bulk_status_only_updates_selected_orders(self):
+        first = self.create_order(9913, status=Order.Status.PACKING)
+        second = self.create_order(9914, status=Order.Status.PACKING)
+        excluded = self.create_order(9915, status=Order.Status.PACKING)
+        operator = User.objects.create_user(username='packing-operator', role='operator')
+        KitchenOperatorProfile.objects.create(user=operator, kitchen=self.kitchen)
+        client = APIClient()
+        client.force_authenticate(operator)
+        response = client.post(
+            '/api/orders/bulk-status/',
+            {'orders': [first.pk, second.pk], 'status': Order.Status.READY},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        for order in (first, second, excluded):
+            order.refresh_from_db()
+        self.assertEqual(first.status, Order.Status.READY)
+        self.assertEqual(second.status, Order.Status.READY)
+        self.assertEqual(excluded.status, Order.Status.PACKING)
+
+
 class DeliveryOptionsAPITests(TestCase):
     def setUp(self):
         self.client = APIClient()
@@ -476,14 +631,21 @@ class DeliveryOptionsAPITests(TestCase):
         self.organization = Organization.objects.create(
             name='Организация оператора',
         )
+        self.kitchen = Kitchen.objects.create(
+            name='Кухня оператора',
+            city='Москва',
+            address='Адрес кухни',
+        )
         self.office = Office.objects.create(
             organization=self.organization,
+            kitchen=self.kitchen,
             name='Активный офис',
             city='Москва',
             address='Тестовый адрес',
         )
         self.inactive_office = Office.objects.create(
             organization=self.organization,
+            kitchen=self.kitchen,
             name='Неактивный офис',
             city='Москва',
             address='Другой адрес',
@@ -496,6 +658,7 @@ class DeliveryOptionsAPITests(TestCase):
         )
         Office.objects.create(
             organization=self.inactive_organization,
+            kitchen=self.kitchen,
             name='Офис неактивной организации',
             city='Москва',
             address='Адрес',
@@ -511,11 +674,6 @@ class DeliveryOptionsAPITests(TestCase):
             address='Чужой адрес',
         )
 
-        self.kitchen = Kitchen.objects.create(
-            name='Кухня оператора',
-            city='Москва',
-            address='Адрес кухни',
-        )
         self.kitchen.organizations.add(
             self.organization,
             self.inactive_organization,
@@ -527,6 +685,14 @@ class DeliveryOptionsAPITests(TestCase):
             address='Другой адрес',
         )
         self.other_kitchen.organizations.add(self.other_organization)
+        self.other_kitchen.organizations.add(self.organization)
+        Office.objects.create(
+            organization=self.organization,
+            kitchen=self.other_kitchen,
+            name='Активный офис другой кухни',
+            city='Москва',
+            address='Другой адрес',
+        )
 
         self.operator = User.objects.create_user(
             username='delivery_options_operator',

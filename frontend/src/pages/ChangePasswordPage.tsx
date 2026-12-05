@@ -1,7 +1,6 @@
 
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
-import { LockKeyhole } from 'lucide-react';
 import axios from 'axios';
 import { api } from '../api';
 import { useAuth } from '../auth';
@@ -13,6 +12,7 @@ export default function ChangePasswordPage() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [privacyConsent, setPrivacyConsent] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -49,6 +49,7 @@ export default function ChangePasswordPage() {
         current_password: currentPassword,
         new_password: newPassword,
         new_password_confirm: confirmPassword,
+        ...(user?.requires_privacy_consent && { privacy_consent: privacyConsent }),
       });
 
       await refreshUser();
@@ -60,6 +61,7 @@ export default function ChangePasswordPage() {
           data?.detail ||
           data?.current_password?.[0] ||
           data?.new_password?.[0] ||
+          data?.privacy_consent?.[0] ||
           'Не удалось изменить пароль. Проверьте введённые данные.',
         );
       } else {
@@ -74,13 +76,15 @@ export default function ChangePasswordPage() {
     <main className="login-page">
       <section className="login-card">
         <div className="brand-mark">
-          <LockKeyhole size={30} />
+          <img src={`${import.meta.env.BASE_URL}annona.svg`} alt="" />
         </div>
 
         <div className="login-heading">
-          <h1>Создайте новый пароль</h1>
+          <h1>{user.requires_privacy_consent ? 'Завершите первый вход' : 'Создайте новый пароль'}</h1>
           <p>
-            Перед началом работы необходимо изменить временный пароль.
+            {user.requires_privacy_consent
+              ? 'Задайте постоянный пароль и ознакомьтесь с документами об обработке персональных данных.'
+              : 'Перед началом работы необходимо изменить временный пароль.'}
           </p>
         </div>
 
@@ -117,16 +121,42 @@ export default function ChangePasswordPage() {
             minLength={8}
           />
 
-          {error && <div className="form-error">{error}</div>}
+          {user.requires_privacy_consent && (
+            <section className="privacy-consent" aria-labelledby="privacy-consent-title">
+              <h2 id="privacy-consent-title">Персональные данные</h2>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={privacyConsent}
+                  onChange={(event) => setPrivacyConsent(event.target.checked)}
+                  required
+                />
+                <span>Я ознакомился с политикой и даю согласие на обработку моих персональных данных.</span>
+              </label>
+              <div className="privacy-consent-links">
+                <a href="/privacy-consent/" target="_blank" rel="noopener noreferrer">Текст согласия</a>
+                <a href="/privacy-policy/" target="_blank" rel="noopener noreferrer">Политика обработки персональных данных</a>
+              </div>
+            </section>
+          )}
+
+          {error && <div className="form-error" role="alert">{error}</div>}
 
           <button
             className="primary-button login-submit"
             type="submit"
-            disabled={submitting}
+            disabled={submitting || (user.requires_privacy_consent && !privacyConsent)}
           >
-            {submitting ? 'Сохранение...' : 'Сохранить пароль'}
+            {submitting ? 'Сохранение…' : user.requires_privacy_consent ? 'Войти' : 'Сохранить пароль'}
           </button>
         </form>
+        {!user.requires_privacy_consent && (
+          <p className="login-footer">
+            <a className="privacy-link" href="/privacy-policy/" target="_blank" rel="noopener noreferrer">
+              Политика обработки персональных данных
+            </a>
+          </p>
+        )}
       </section>
     </main>
   );

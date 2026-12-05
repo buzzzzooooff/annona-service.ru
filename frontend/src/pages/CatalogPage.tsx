@@ -1,6 +1,9 @@
+import { useOfficeScope } from '../officeScope';
+import { getOffices } from '../api/adminApi';
+import type { Office } from '../types/admin';
+import { getApiErrorMessage } from '../api';
 
 import { useEffect, useState, type FormEvent } from 'react';
-import type { AxiosError } from 'axios';
 import {
   createCategory,
   updateCategory,
@@ -9,16 +12,14 @@ import {
   createProduct,
   updateProduct,
   updateProductStatus,
-  getOrganizations,
-  getOrganizationProducts,
-  createOrganizationProduct,
-  updateOrganizationProduct,
+  getOfficePrices,
+  createOfficePrice,
+  updateOfficePrice,
 } from '../api/catalogApi';
 import type {
   ProductCategory,
   Product,
-  Organization,
-  OrganizationProduct,
+  OfficePrice,
 } from '../types/catalog';
 import './CatalogPage.css';
 import { useAuth } from '../auth';
@@ -30,6 +31,8 @@ type ProductForm = {
   description: string;
   category: string;
   weight_grams: string;
+  energy_kcal: string;
+  is_halal: boolean;
   ingredients: string;
   allergens: string;
   is_active: boolean;
@@ -51,22 +54,7 @@ function asList<T>(data: unknown): T[] {
 }
 
 function errorMessage(error: unknown): string {
-  const data = (error as AxiosError<Record<string, unknown>>).response?.data;
-
-  if (data?.detail) return String(data.detail);
-
-  if (data && typeof data === 'object') {
-    return Object.entries(data)
-      .map(([field, messages]) => {
-        const text = Array.isArray(messages)
-          ? messages.join(', ')
-          : String(messages);
-        return `${field}: ${text}`;
-      })
-      .join('\n');
-  }
-
-  return 'Не удалось выполнить операцию. Проверь соединение с сервером.';
+  return getApiErrorMessage(error, 'Не удалось выполнить операцию с каталогом.');
 }
 
 const emptyProductForm: ProductForm = {
@@ -74,6 +62,8 @@ const emptyProductForm: ProductForm = {
   description: '',
   category: '',
   weight_grams: '',
+  energy_kcal: '',
+  is_halal: false,
   ingredients: '',
   allergens: '',
   is_active: true,
@@ -81,16 +71,17 @@ const emptyProductForm: ProductForm = {
 
 export default function CatalogPage() {
   const { user } = useAuth();
+  const { officeId } = useOfficeScope();
   const isSuperadmin = user?.role === 'superadmin';
-  const isOperator = user?.role === 'operator';
 
   const [tab, setTab] = useState<Tab>('products');
 
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
-  const [organizations, setOrganizations] = useState<Organization[]>([]);
-  const [organizationProducts, setOrganizationProducts] = useState<
-    OrganizationProduct[]
+  const [offices, setOffices] = useState<Office[]>([]);
+  const [officePrices, setOfficePrices] = useState<
+    OfficePrice[]
   >([]);
 
   const [loading, setLoading] = useState(true);
@@ -109,7 +100,8 @@ export default function CatalogPage() {
   );
   const [productPhoto, setProductPhoto] = useState<File | null>(null);
 
-  const [selectedOrganization, setSelectedOrganization] = useState('');
+  const [localOffice, setSelectedOffice] = useState('');
+  const selectedOffice = officeId || localOffice;
   const [newPriceProduct, setNewPriceProduct] = useState('');
   const [newPrice, setNewPrice] = useState('');
   const [priceDrafts, setPriceDrafts] = useState<
@@ -129,28 +121,7 @@ export default function CatalogPage() {
       setCategories(asList<ProductCategory>(categoryData));
       setProducts(asList<Product>(productData));
 
-      if (isSuperadmin) {
-        const organizationData = await getOrganizations();
-        setOrganizations(asList<Organization>(organizationData));
-      } else if (isOperator) {
-        const organizationProductData = await getOrganizationProducts();
-        const rows = asList<OrganizationProduct>(organizationProductData);
-        const uniqueOrganizations = new Map<number, Organization>();
-
-        rows.forEach((item) => {
-          if (!uniqueOrganizations.has(item.organization)) {
-            uniqueOrganizations.set(item.organization, {
-              id: item.organization,
-              name: item.organization_name,
-              is_active: true,
-            });
-          }
-        });
-
-        setOrganizations(Array.from(uniqueOrganizations.values()));
-      } else {
-        setOrganizations([]);
-      }
+      if (isSuperadmin) setOffices(asList<Office>(await getOffices()));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -158,12 +129,12 @@ export default function CatalogPage() {
     }
   }
 
-  async function loadOrganizationProducts(organizationId: number) {
+  async function loadOfficePrices(officeId: number) {
     try {
-      const data = await getOrganizationProducts(organizationId);
-      const rows = asList<OrganizationProduct>(data);
+      const data = await getOfficePrices(officeId);
+      const rows = asList<OfficePrice>(data);
 
-      setOrganizationProducts(rows);
+      setOfficePrices(rows);
 
       const drafts: Record<
         number,
@@ -185,15 +156,15 @@ export default function CatalogPage() {
 
   useEffect(() => {
     void loadBaseData();
-  }, [isSuperadmin, isOperator]);
+  }, [isSuperadmin]);
 
   useEffect(() => {
-    if (selectedOrganization) {
-      void loadOrganizationProducts(Number(selectedOrganization));
+    if (selectedOffice) {
+      void loadOfficePrices(Number(selectedOffice));
     } else {
-      setOrganizationProducts([]);
+      setOfficePrices([]);
     }
-  }, [selectedOrganization]);
+  }, [selectedOffice]);
 
   async function handleCategorySubmit(event: FormEvent) {
     event.preventDefault();
@@ -242,6 +213,8 @@ export default function CatalogPage() {
       description: product.description || '',
       category: String(product.category),
       weight_grams: String(product.weight_grams),
+      energy_kcal: product.energy_kcal?.toString() ?? '',
+      is_halal: product.is_halal,
       ingredients: product.ingredients || '',
       allergens: product.allergens || '',
       is_active: product.is_active,
@@ -271,6 +244,8 @@ export default function CatalogPage() {
       data.append('description', productForm.description);
       data.append('category', productForm.category);
       data.append('weight_grams', productForm.weight_grams);
+      data.append('energy_kcal', productForm.energy_kcal);
+      data.append('is_halal', String(productForm.is_halal));
       data.append('ingredients', productForm.ingredients);
       data.append('allergens', productForm.allergens);
       data.append('is_active', String(productForm.is_active));
@@ -308,8 +283,8 @@ export default function CatalogPage() {
   async function handleCreatePrice(event: FormEvent) {
     event.preventDefault();
 
-    if (!selectedOrganization || !newPriceProduct || !newPrice) {
-      setError('Выбери организацию, блюдо и укажи цену.');
+    if (!selectedOffice || !newPriceProduct || !newPrice) {
+      setError('Выберите офис, блюдо и укажите цену.');
       return;
     }
 
@@ -317,8 +292,8 @@ export default function CatalogPage() {
     setError('');
 
     try {
-      await createOrganizationProduct({
-        organization: Number(selectedOrganization),
+      await createOfficePrice({
+        office: Number(selectedOffice),
         product: Number(newPriceProduct),
         price: newPrice,
         is_available: true,
@@ -326,7 +301,7 @@ export default function CatalogPage() {
 
       setNewPriceProduct('');
       setNewPrice('');
-      await loadOrganizationProducts(Number(selectedOrganization));
+      await loadOfficePrices(Number(selectedOffice));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -334,7 +309,7 @@ export default function CatalogPage() {
     }
   }
 
-  async function savePrice(item: OrganizationProduct) {
+  async function savePrice(item: OfficePrice) {
     const draft = priceDrafts[item.id];
     if (!draft) return;
 
@@ -342,8 +317,8 @@ export default function CatalogPage() {
     setError('');
 
     try {
-      await updateOrganizationProduct(item.id, draft);
-      await loadOrganizationProducts(Number(selectedOrganization));
+      await updateOfficePrice(item.id, draft);
+      await loadOfficePrices(Number(selectedOffice));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -355,17 +330,17 @@ export default function CatalogPage() {
     (product) => product.is_active,
   );
 
-  const visibleOrganizations = isSuperadmin
-    ? organizations.filter((item) => item.is_active)
-    : organizations;
+  const visibleOffices = isSuperadmin
+    ? offices.filter((item) => item.is_active)
+    : offices;
 
   return (
     <section className="catalog-page">
       <div className="catalog-heading">
         <div>
-          <span className="eyebrow">FOODOFFICE</span>
+          <span className="eyebrow">АННОНА СЕРВИС</span>
           <h1>Каталог</h1>
-          <p>Управление блюдами, категориями и ценами организаций.</p>
+          <p>Управление блюдами, категориями и ценами офисов.</p>
         </div>
       </div>
 
@@ -386,13 +361,13 @@ export default function CatalogPage() {
             Категории
           </button>
         )}
-        {(isSuperadmin || isOperator) && (
+        {isSuperadmin && (
           <button
             className={tab === 'prices' ? 'active' : ''}
             onClick={() => setTab('prices')}
             type="button"
           >
-            Цены организаций
+            Цены офисов
           </button>
         )}
       </div>
@@ -531,7 +506,7 @@ export default function CatalogPage() {
                         }
                         required
                       >
-                        <option value="">Выбери категорию</option>
+                        <option value="">Выберите категорию</option>
                         {categories
                           .filter((item) => item.is_active)
                           .map((category) => (
@@ -559,6 +534,29 @@ export default function CatalogPage() {
                         }
                         required
                       />
+                    </label>
+
+                    <label>
+                      Энергетическая ценность, Ккал
+                      <input
+                        type="number"
+                        min="0"
+                        value={productForm.energy_kcal}
+                        onChange={(event) =>
+                          setProductForm({ ...productForm, energy_kcal: event.target.value })
+                        }
+                      />
+                    </label>
+
+                    <label className="catalog-checkbox">
+                      <input
+                        type="checkbox"
+                        checked={productForm.is_halal}
+                        onChange={(event) =>
+                          setProductForm({ ...productForm, is_halal: event.target.checked })
+                        }
+                      />
+                      Халяль
                     </label>
 
                     <label>
@@ -652,7 +650,7 @@ export default function CatalogPage() {
 
                   {categories.length === 0 && (
                     <p className="catalog-hint">
-                      Сначала создай хотя бы одну активную категорию.
+                      Сначала создайте хотя бы одну активную категорию.
                     </p>
                   )}
                   </form>
@@ -661,9 +659,10 @@ export default function CatalogPage() {
 
               <div className="catalog-panel">
                 <h2>Список блюд</h2>
+                <label>Категория <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}><option value="">Все категории</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
 
                 <div className="catalog-product-list">
-                  {products.map((product) => (
+                  {products.filter((product) => !categoryFilter || String(product.category) === categoryFilter).map((product) => (
                     <article className="catalog-product" key={product.id}>
                       {product.photo ? (
                         <img
@@ -692,6 +691,8 @@ export default function CatalogPage() {
                         </div>
                         <span className="catalog-muted">
                           {product.category_name} · {product.weight_grams} г
+                          {product.energy_kcal != null && ` · ${product.energy_kcal} Ккал`}
+                          {product.is_halal && ' · Халяль'}
                         </span>
                         {product.description && (
                           <p>{product.description}</p>
@@ -731,7 +732,7 @@ export default function CatalogPage() {
 
                   {products.length === 0 && (
                     <div className="catalog-empty">
-                      Блюд пока нет. Добавь первое блюдо выше.
+                      Блюд пока нет. Добавьте первое блюдо выше.
                     </div>
                   )}
                 </div>
@@ -739,37 +740,38 @@ export default function CatalogPage() {
             </>
           )}
 
-          {(isSuperadmin || isOperator) && tab === 'prices' && (
+          {isSuperadmin && tab === 'prices' && (
             <div className="catalog-panel">
               <h2>Цены и доступность блюд</h2>
 
               <label className="catalog-select-organization">
-                Организация
+                Офис
                 <select
-                  value={selectedOrganization}
+                  value={selectedOffice}
+                  disabled={Boolean(officeId)}
                   onChange={(event) =>
-                    setSelectedOrganization(event.target.value)
+                    setSelectedOffice(event.target.value)
                   }
                 >
-                  <option value="">Выбери организацию</option>
-                  {visibleOrganizations.map((organization) => (
+                  <option value="">Выберите офис</option>
+                  {visibleOffices.map((office) => (
                       <option
-                        value={organization.id}
-                        key={organization.id}
+                        value={office.id}
+                        key={office.id}
                       >
-                        {organization.name}
+                        {[office.organization_name, office.name].filter(Boolean).join(' — ')}
                       </option>
                     ))}
                 </select>
               </label>
 
-              {selectedOrganization && (
+              {selectedOffice && (
                 <>
                   <form
                     className="catalog-form catalog-price-create"
                     onSubmit={handleCreatePrice}
                   >
-                    <h3>Добавить блюдо организации</h3>
+                    <h3>Назначить цену для офиса</h3>
 
                     <div className="catalog-form-grid">
                       <label>
@@ -781,7 +783,7 @@ export default function CatalogPage() {
                           }
                           required
                         >
-                          <option value="">Выбери блюдо</option>
+                          <option value="">Выберите блюдо</option>
                           {availableProducts.map((product) => (
                             <option
                               value={product.id}
@@ -816,7 +818,7 @@ export default function CatalogPage() {
                   </form>
 
                   <div className="catalog-list">
-                    {organizationProducts.map((item) => {
+                    {officePrices.map((item) => {
                       const draft = priceDrafts[item.id] ?? {
                         price: item.price,
                         is_available: item.is_available,
@@ -874,18 +876,18 @@ export default function CatalogPage() {
                       );
                     })}
 
-                    {organizationProducts.length === 0 && (
+                    {officePrices.length === 0 && (
                       <div className="catalog-empty">
-                        Для этой организации пока не настроены блюда.
+                        Для этого офиса пока не назначены цены.
                       </div>
                     )}
                   </div>
                 </>
               )}
 
-              {!selectedOrganization && (
+              {!selectedOffice && (
                 <div className="catalog-empty">
-                  Выбери организацию, чтобы увидеть её цены.
+                  Выберите офис, чтобы увидеть его цены.
                 </div>
               )}
             </div>

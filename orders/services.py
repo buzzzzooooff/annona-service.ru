@@ -4,21 +4,26 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Sum, F
+from django.db.models import F
 from django.utils import timezone
 
 from employees.models import EmployeeProfile
+from menus.checkout import checkout_revision, current_item_price, office_menu_items
 from menus.models import (
     Menu, MenuItem, KitchenProduct, KitchenStock, KitchenStockHistory,
 )
-from limits.models import DailyLimit
+from limits.budget import office_budget
 from schedules.services import get_effective_schedule
 
 from .models import Order, OrderItem, OrderStatusHistory
 
 
+class MenuChanged(ValidationError):
+    pass
+
+
 @transaction.atomic
-def create_order(employee, menu, items, comment=""):
+def create_order(employee, menu, items, comment="", expected_revision=None):
     try:
         profile = (
             EmployeeProfile.objects.select_related("organization", "office", "office__kitchen")
@@ -50,8 +55,6 @@ def create_order(employee, menu, items, comment=""):
     if kitchen:
         if not kitchen.is_active:
             raise ValidationError("Кухня вашего офиса временно отключена.")
-        if not kitchen.organizations.filter(pk=organization.pk).exists():
-            raise ValidationError("Кухня не обслуживает вашу организацию.")
 
     try:
         office_tz = ZoneInfo(office.timezone)
@@ -66,16 +69,22 @@ def create_order(employee, menu, items, comment=""):
 
     locked_menu = Menu.objects.select_for_update().filter(pk=menu.pk).first()
     if locked_menu is None:
-        raise ValidationError("Выбранное меню не найдено.")
+        raise MenuChanged("Меню больше недоступно. Проверьте обновлённое меню.")
 
     menu = locked_menu
 
-    if menu.organization_id != organization.pk:
+    if menu.office_id and menu.office_id != office.pk:
+        raise ValidationError("Это меню недоступно вашему офису.")
+    if not menu.office_id and Menu.objects.filter(office=office, date=menu.date).exists():
+        raise MenuChanged("Меню вашего офиса изменилось. Проверьте выбранные блюда.")
+    if menu.kitchen_id and menu.kitchen_id != office.kitchen_id:
+        raise ValidationError("Это меню недоступно вашему офису.")
+    if menu.organization_id is not None and menu.organization_id != organization.pk:
         raise ValidationError("Это меню недоступно вашей организации.")
     if not menu.is_published:
-        raise ValidationError("Меню ещё не опубликовано.")
+        raise MenuChanged("Меню снято с публикации. Заказ не оформлен.")
     if menu.date != today:
-        raise ValidationError("Можно заказать только меню на текущую дату.")
+        raise ValidationError("Приём заказов на выбранную дату сейчас закрыт.")
 
     schedule = get_effective_schedule(office=office, target_date=today)
 
@@ -120,22 +129,31 @@ def create_order(employee, menu, items, comment=""):
     if Order.objects.filter(employee=employee, order_date=today).exists():
         raise ValidationError("Вы уже оформили заказ на сегодня.")
 
-    active_limit = DailyLimit.objects.filter(
-        organization=organization,
-        is_active=True,
-    ).first()
-
-    menu_items = (
+    locked_items = (
         MenuItem.objects.select_for_update()
-        .select_related("menu", "organization_product", "organization_product__product")
-        .filter(menu=menu, pk__in=quantities.keys())
+        .select_related("organization_product__product")
+        .filter(menu=menu, is_available=True)
+        .order_by("pk")
     )
-    menu_items_by_id = {item.pk: item for item in menu_items}
+    if expected_revision is not None:
+        menu_items = office_menu_items(locked_items, organization.pk, office.pk)
+        if checkout_revision(menu, menu_items) != expected_revision:
+            raise MenuChanged("Меню или цены изменились. Проверьте актуальные блюда и соберите заказ заново.")
+    else:
+        menu_items = locked_items
+    menu_items_by_id = {item.pk: item for item in menu_items if item.pk in quantities}
 
     if len(menu_items_by_id) != len(quantities):
         raise ValidationError("Одно или несколько блюд не найдены в меню.")
 
-    total = Decimal("0.00")
+    total = sum((current_item_price(item) * quantities[item.pk] for item in menu_items_by_id.values()), Decimal('0.00'))
+    budget = office_budget(office, today)
+    if budget and total > budget['remaining']:
+        raise ValidationError(
+            f"Превышен дневной лимит офиса. Осталось {budget['remaining']:.2f} ₽, "
+            f"сумма заказа {total:.2f} ₽."
+        )
+
     prepared_items = []
 
     for menu_item_id, quantity in quantities.items():
@@ -143,7 +161,7 @@ def create_order(employee, menu, items, comment=""):
         organization_product = menu_item.organization_product
         product = organization_product.product
 
-        if organization_product.organization_id != organization.pk:
+        if organization_product.organization_id != organization.pk or organization_product.office_id not in (None, office.pk):
             raise ValidationError("Блюдо не принадлежит вашей организации.")
         if not menu_item.is_available:
             raise ValidationError(f"Блюдо «{product.name}» недоступно.")
@@ -164,7 +182,7 @@ def create_order(employee, menu, items, comment=""):
                     f"Блюдо «{product.name}» не назначено кухне вашего офиса."
                 )
 
-            kitchen_stock = KitchenStock.objects.filter(
+            kitchen_stock = menu_item.planned_stock or KitchenStock.objects.filter(
                 kitchen_product=kitchen_product,
                 date=today,
             ).first()
@@ -185,30 +203,14 @@ def create_order(employee, menu, items, comment=""):
         ):
             raise ValidationError(f"Недостаточно порций: {product.name}.")
 
-        total += menu_item.price * quantity
+        price = current_item_price(menu_item)
         prepared_items.append({
             "menu_item": menu_item,
             "quantity": quantity,
-            "price": menu_item.price,
+            "price": price,
             "product_name": product.name,
             "kitchen_stock": kitchen_stock,
         })
-
-    if active_limit is not None:
-        spent = (
-            Order.objects.filter(organization=organization, order_date=today)
-            .exclude(status=Order.Status.CANCELLED)
-            .aggregate(total=Sum("total_amount"))["total"]
-            or Decimal("0.00")
-        )
-
-        if spent + total > active_limit.amount:
-            remaining = max(active_limit.amount - spent, Decimal("0.00"))
-            raise ValidationError(
-                "Превышен дневной бюджет организации. "
-                f"Остаток бюджета: {remaining:.2f} руб.; "
-                f"сумма заказа: {total:.2f} руб."
-            )
 
     order = Order.objects.create(
         employee=employee,

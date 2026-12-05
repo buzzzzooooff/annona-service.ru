@@ -34,6 +34,9 @@ class Delivery(models.Model):
     )
     delivery_date = models.DateField(verbose_name='Дата доставки')
     planned_arrival = models.DateTimeField(verbose_name='Плановое прибытие')
+    original_planned_arrival = models.DateTimeField(
+        null=True, blank=True, editable=False, verbose_name='Исходное плановое прибытие',
+    )
     actual_departure = models.DateTimeField(
         null=True, blank=True, verbose_name='Фактическое отправление'
     )
@@ -82,19 +85,15 @@ class Delivery(models.Model):
                     'Офис не принадлежит выбранной организации.'
                 )
 
-        if self.kitchen_id and self.organization_id:
-            if not self.kitchen.organizations.filter(
-                pk=self.organization_id
-            ).exists():
-                raise ValidationError(
-                    'Кухня не обслуживает выбранную организацию.'
-                )
-
         if self.actual_arrival and self.actual_departure:
             if self.actual_arrival < self.actual_departure:
                 raise ValidationError(
                     'Прибытие не может быть раньше отправления.'
                 )
+
+    @property
+    def reference(self):
+        return f'Д-{self.office_id}-{self.delivery_date:%Y%m%d}-{self.pk}'
 
     def __str__(self):
         return f'{self.office} — {self.delivery_date}'

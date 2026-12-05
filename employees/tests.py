@@ -1,3 +1,4 @@
+from django.core import mail
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -42,6 +43,8 @@ class EmployeeProfileAccessTests(TestCase):
             address='Тестовый адрес',
         )
         self.kitchen.organizations.add(self.organization)
+        self.office.kitchen = self.kitchen
+        self.office.save(update_fields=['kitchen'])
 
         self.employee_user = User.objects.create_user(
             username='employee_access_test',
@@ -90,6 +93,96 @@ class EmployeeProfileAccessTests(TestCase):
         )
 
         self.employee_url = f'/api/employees/{self.employee.pk}/'
+
+    def test_kitchen_staff_can_sign_in_without_changing_their_password(self):
+        password = 'Kitchen-password-test-2026!'
+        for role in (User.Role.OPERATOR, User.Role.MANAGER):
+            with self.subTest(role=role):
+                self.client.force_login(self.superadmin)
+                response = self.client.post(
+                    '/api/employees/operators/create/',
+                    {
+                        'username': f'new_{role}', 'email': f'{role}@example.com',
+                        'password': password, 'role': role, 'kitchen': self.kitchen.pk,
+                        **({'office': self.office.pk} if role == User.Role.MANAGER else {}),
+                    },
+                    format='json',
+                )
+                self.assertEqual(response.status_code, 201, response.data)
+
+                client = APIClient()
+                login = client.post(
+                    '/api/auth/login/', {'username': f'new_{role}', 'password': password},
+                    format='json',
+                )
+                self.assertEqual(login.status_code, 200, login.data)
+                self.assertFalse(login.data['user']['is_first_login'])
+                self.assertEqual(login.data['user']['role'], role)
+
+    def test_admin_can_change_kitchen_logins_and_reset_passwords(self):
+        for role in (User.Role.OPERATOR, User.Role.MANAGER):
+            with self.subTest(role=role):
+                member = User.objects.create_user(username=f'old_{role}', role=role)
+                profile = KitchenOperatorProfile.objects.create(
+                    user=member, kitchen=self.kitchen, office=self.office if role == User.Role.MANAGER else None,
+                )
+                self.client.force_login(self.superadmin)
+                response = self.client.patch(f'/api/employees/operators/{profile.pk}/', {
+                    'username': f'updated_{role}',
+                }, format='json')
+                self.assertEqual(response.status_code, 200, response.data)
+
+                password = 'Replacement-password-2026!'
+                response = self.client.post(f'/api/auth/users/{member.pk}/reset-password/', {
+                    'new_password': password,
+                }, format='json')
+                self.assertEqual(response.status_code, 200, response.data)
+                login = APIClient().post('/api/auth/login/', {
+                    'username': f'updated_{role}', 'password': password,
+                }, format='json')
+                self.assertEqual(login.status_code, 200, login.data)
+                self.assertFalse(login.data['user']['is_first_login'])
+
+    def test_invitation_uses_card_and_employee_login_link(self):
+        self.client.force_login(self.superadmin)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post('/api/employees/create/', {
+                'email': 'new-employee@example.com', 'first_name': 'Егор', 'last_name': 'Орлов',
+                'phone': '+7 (900) 000-47-27',
+                'organization': self.organization.pk, 'office': self.office.pk,
+                'employee_number': '000456', 'password': 'Temporary-password-47!',
+            }, format='json')
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['username'], 'EgorOrlov4727')
+        self.assertNotIn('password', response.data)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['new-employee@example.com'])
+        self.assertIn('000456', mail.outbox[0].body)
+        self.assertIn('/employee/login', mail.outbox[0].body)
+        self.assertNotIn('Temporary-password-47!', mail.outbox[0].body)
+
+    def test_employee_can_be_created_without_email_but_card_must_be_unique(self):
+        self.client.force_login(self.superadmin)
+        payload = {
+            'first_name': 'Егор', 'last_name': 'Орлов', 'phone': '+7 (900) 000-47-27',
+            'organization': self.organization.pk, 'office': self.office.pk,
+            'employee_number': '000456', 'password': 'Temporary-password-47!',
+        }
+        with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            response = self.client.post('/api/employees/create/', payload, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertFalse(callbacks)
+
+        duplicate = self.client.post('/api/employees/create/', payload, format='json')
+        self.assertEqual(duplicate.status_code, 400, duplicate.data)
+        self.assertIn('уже привязан', str(duplicate.data))
+
+        different_card = self.client.post('/api/employees/create/', {
+            **payload, 'employee_number': '000457',
+        }, format='json')
+        self.assertEqual(different_card.status_code, 201, different_card.data)
+        self.assertEqual(different_card.data['username'], 'EgorOrlov4727-2')
 
     def test_employee_can_update_own_phone(self):
         self.client.force_login(self.employee_user)
@@ -220,6 +313,7 @@ class InactiveEntityAccountCreationTests(TestCase):
             'organization': self.organization.pk,
             'office': self.office.pk,
             'employee_number': f'EMP-{suffix}',
+            'phone': '+79000000001',
         }
 
     def test_employee_creation_rejected_for_inactive_organization(self):

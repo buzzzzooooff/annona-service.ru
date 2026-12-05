@@ -193,7 +193,7 @@
 .deliveries-order-row input {
   width: 16px;
   height: 16px;
-  accent-color: #26734d;
+  accent-color: var(--accent);
 }
 
 .deliveries-order-main {
@@ -267,11 +267,11 @@
 
 .deliveries-primary-button {
   color: #fff;
-  background: #26734d;
+  background: var(--accent);
 }
 
 .deliveries-primary-button:hover {
-  background: #1d5c3c;
+  background: var(--accent-hover);
 }
 
 .deliveries-danger-button {
@@ -457,7 +457,7 @@
 
 .delivery-actions textarea {
   min-height: 70px;
-  resize: vertical;
+  resize: none;
 }
 
 @media (max-width: 1050px) {

@@ -1,3 +1,4 @@
+import { getApiErrorMessage } from '../api';
 import { useEffect, useMemo, useState } from 'react';
 import type { Kitchen, Organization } from '../types/admin';
 import {
@@ -106,11 +107,8 @@ export default function KitchenAssortmentPanel({
       );
 
       setCatalog(products);
-    } catch (loadError: any) {
-      setError(
-        loadError?.response?.data?.detail ||
-        'Не удалось загрузить ассортимент кухни.',
-      );
+    } catch (loadError) {
+      setError(getApiErrorMessage(loadError, 'Не удалось загрузить ассортимент кухни.'));
     } finally {
       setLoading(false);
     }
@@ -157,11 +155,8 @@ export default function KitchenAssortmentPanel({
       );
 
       await load();
-    } catch (saveError: any) {
-      setError(
-        saveError?.response?.data?.detail ||
-        'Не удалось изменить ассортимент.',
-      );
+    } catch (saveError) {
+      setError(getApiErrorMessage(saveError, 'Не удалось изменить ассортимент.'));
     } finally {
       setBusyId(null);
     }
@@ -177,7 +172,7 @@ export default function KitchenAssortmentPanel({
         <div>
           <h2>Ассортимент кухни</h2>
           <p>
-            Назначайте кухне блюда из каталога обслуживаемых организаций.
+            Назначайте блюда этой кухне. Цены для офисов берутся из каталога их организации.
           </p>
         </div>
       </div>
@@ -204,8 +199,8 @@ export default function KitchenAssortmentPanel({
         </div>
       ) : !kitchenOrganizations.length ? (
         <div className="assortment-empty">
-          У этой кухни пока нет обслуживаемых организаций.
-          Отредактируйте кухню и укажите организации.
+          У этой кухни пока нет закреплённых офисов.
+          Добавьте офисы в карточке кухни.
         </div>
       ) : (
         <>

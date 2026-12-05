@@ -1,7 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import InlineConfirmation from '../components/InlineConfirmation';
+import { useOfficeScope } from '../officeScope';
+import EmployeeOrdersPage from './EmployeeOrdersPage';
+import { RefreshCw } from 'lucide-react';
+import WeeklyCalendar, { isoDate } from '../components/WeeklyCalendar';
+import { useSearchParams } from 'react-router-dom';
+import { api, getApiErrorMessage } from '../api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../auth';
 import {
-  cancelOrder,
   changeOrderStatus,
   getOrder,
   getOrders,
@@ -39,8 +45,7 @@ const nextStatuses: Partial<Record<OrderStatus, OrderStatus>> = {
   accepted: 'preparing',
   preparing: 'packing',
   packing: 'ready',
-  ready: 'on_the_way',
-  on_the_way: 'arrived',
+
 };
 
 function formatDate(value: string): string {
@@ -70,40 +75,29 @@ function formatMoney(value: string | number): string {
 }
 
 function getErrorMessage(error: unknown): string {
-  const apiError = error as {
-    response?: {
-      data?: {
-        detail?: string;
-        status?: string;
-        items?: string | string[];
-      };
-    };
-    message?: string;
-  };
-
-  const data = apiError.response?.data;
-
-  if (data?.detail) return data.detail;
-  if (data?.status) return data.status;
-
-  if (data?.items) {
-    return Array.isArray(data.items)
-      ? data.items.join(' ')
-      : data.items;
-  }
-
-  return apiError.message || 'Произошла ошибка. Попробуйте ещё раз.';
+  return getApiErrorMessage(error, 'Не удалось выполнить операцию с заказом.');
 }
 
 export default function OrdersPage() {
   const { user } = useAuth();
+  return user?.role === 'employee' ? <EmployeeOrdersPage /> : <StaffOrdersPage />;
+}
+
+function StaffOrdersPage() {
+  const { user } = useAuth();
+  const [params] = useSearchParams();
+  const initialOrderId = Number(params.get('order'));
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
 
-  const [dateFilter, setDateFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState(params.get('date') ?? (user?.role === 'operator' ? isoDate(new Date()) : ''));
+  const [bulkStatus, setBulkStatus] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const [officeFilter, setOfficeFilter] = useState('');
+  const { officeId: officeFilter, setOfficeId: setOfficeFilter, offices } = useOfficeScope();
+  const [confirmBulk, setConfirmBulk] = useState(false);
+  const [confirmIssue, setConfirmIssue] = useState(false);
+  const [statusTarget, setStatusTarget] = useState('');
 
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -113,6 +107,33 @@ export default function OrdersPage() {
   const [success, setSuccess] = useState('');
   const [statusComment, setStatusComment] = useState('');
   const detailsRequestId = useRef(0);
+  const [workDetails, setWorkDetails] = useState<{
+    client_card: string; phone: string;
+    schedule: { order_open_time: string | null; order_close_time: string | null; planned_delivery_time: string | null };
+  }>();
+  const [issueMessage, setIssueMessage] = useState('');
+  const [issueAction, setIssueAction] = useState('');
+
+  async function sendIssue(action = '') {
+    if (!selectedOrder || !issueMessage.trim()) return;
+    setActionLoading(true);
+    setError('');
+    try {
+      await api.post(`/orders/${selectedOrder.id}/issue/`, {
+        message: issueMessage, cancel: action === 'cancel',
+        item: action && action !== 'cancel' ? Number(action) : null,
+      });
+      setSelectedOrder(await getOrder(selectedOrder.id));
+      setIssueMessage('');
+      setIssueAction('');
+      await loadOrders();
+      setSuccess('Сотруднику отправлено уведомление.');
+    } catch (failure) {
+      setError(getErrorMessage(failure));
+    } finally {
+      setActionLoading(false);
+    }
+  }
 
   const isEmployee = user?.role === 'employee';
   const canManage = user?.role === 'operator' || user?.role === 'superadmin';
@@ -144,12 +165,19 @@ export default function OrdersPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dateFilter, statusFilter, officeFilter]);
 
+  useEffect(() => {
+    setSelectedOrder(null);
+    setConfirmBulk(false);
+  }, [officeFilter]);
+
   const filteredOrders = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
 
-    if (!normalizedSearch) return orders;
+    const scoped = orders.filter((order) => (!officeFilter || String(order.office) === officeFilter) && (!dateFilter || order.order_date === dateFilter));
+    if (!normalizedSearch) return scoped;
 
-    return orders.filter((order) => {
+    return scoped.filter((order) => {
+      if (isEmployee) return String(order.id).includes(normalizedSearch);
       return (
         String(order.id).includes(normalizedSearch) ||
         order.employee_name.toLowerCase().includes(normalizedSearch) ||
@@ -157,20 +185,50 @@ export default function OrdersPage() {
         order.office_name.toLowerCase().includes(normalizedSearch)
       );
     });
-  }, [orders, search]);
+  }, [orders, search, isEmployee, officeFilter, dateFilter]);
 
-  async function openOrder(orderId: number) {
+  const kitchenStatuses: OrderStatus[] = ['new', 'accepted', 'preparing', 'packing', 'ready'];
+  const bulkOrders = filteredOrders.filter((order) => kitchenStatuses.includes(order.status));
+  async function saveBulkStatus() {
+    if (!bulkStatus || !bulkOrders.length) return;
+    setConfirmBulk(false);
+    setActionLoading(true);
+    setError('');
+    try {
+      await api.post('/orders/bulk-status/', { orders: bulkOrders.map(({ id }) => id), status: bulkStatus });
+      await loadOrders();
+      if (selectedOrder) await openOrder(selectedOrder.id);
+      setSuccess('Статусы заказов обновлены.');
+    } catch (failure) {
+      setError(getErrorMessage(failure));
+    } finally { setActionLoading(false); }
+  }
+
+  const openOrder = useCallback(async (orderId: number) => {
     const requestId = ++detailsRequestId.current;
     setDetailsLoading(true);
     setSelectedOrder(null);
     setStatusComment('');
+    setStatusTarget('');
+    setConfirmIssue(false);
+    setWorkDetails(undefined);
+    setIssueMessage('');
+    setIssueAction('');
     setError('');
     setSuccess('');
 
     try {
       const order = await getOrder(orderId);
       if (requestId === detailsRequestId.current) {
+        if (officeFilter && String(order.office) !== officeFilter) {
+          setError('Этот заказ относится к другому офису.');
+          return;
+        }
         setSelectedOrder(order);
+        if (canManage) {
+          const { data } = await api.get(`/orders/${orderId}/work-details/`);
+          if (requestId === detailsRequestId.current) setWorkDetails(data);
+        }
       }
     } catch (err) {
       if (requestId === detailsRequestId.current) {
@@ -181,12 +239,17 @@ export default function OrdersPage() {
         setDetailsLoading(false);
       }
     }
-  }
+  }, [canManage, officeFilter]);
 
-  async function handleStatusChange() {
-    if (!selectedOrder || !nextStatuses[selectedOrder.status]) return;
+  useEffect(() => {
+    if (initialOrderId <= 0) return;
+    const frame = window.requestAnimationFrame(() => { void openOrder(initialOrderId); });
+    return () => window.cancelAnimationFrame(frame);
+  }, [initialOrderId, openOrder]);
 
-    const nextStatus = nextStatuses[selectedOrder.status];
+  async function handleStatusChange(target?: OrderStatus) {
+    if (!selectedOrder) return;
+    const nextStatus = target ?? nextStatuses[selectedOrder.status];
 
     if (!nextStatus) return;
 
@@ -202,6 +265,7 @@ export default function OrdersPage() {
 
       setSuccess(`Статус заказа №${selectedOrder.id} изменён.`);
       setStatusComment('');
+      setStatusTarget('');
 
       await loadOrders();
       const updatedOrder = await getOrder(selectedOrder.id);
@@ -213,40 +277,7 @@ export default function OrdersPage() {
     }
   }
 
-  async function handleCancelOrder() {
-    if (!selectedOrder) return;
-
-    const confirmed = window.confirm(
-      `Вы действительно хотите отменить заказ №${selectedOrder.id}?`,
-    );
-
-    if (!confirmed) return;
-
-    setActionLoading(true);
-    setError('');
-    setSuccess('');
-
-    try {
-      await cancelOrder(selectedOrder.id);
-
-      setSuccess(`Заказ №${selectedOrder.id} отменён.`);
-      setSelectedOrder(null);
-      await loadOrders();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setActionLoading(false);
-    }
-  }
-
-  const canCancelSelectedOrder =
-    isEmployee &&
-    selectedOrder?.employee === user?.id &&
-    selectedOrder?.status === 'new';
-
-  const nextStatus = selectedOrder
-    ? nextStatuses[selectedOrder.status]
-    : undefined;
+  useEffect(() => { setConfirmBulk(false); }, [search, bulkStatus]);
 
   const totalAmount = filteredOrders.reduce(
     (sum, order) => sum + Number(order.total_amount),
@@ -257,7 +288,7 @@ export default function OrdersPage() {
     <section className="orders-page">
       <div className="orders-header">
         <div>
-          <span className="orders-eyebrow">FOODOFFICE</span>
+          <span className="orders-eyebrow">АННОНА СЕРВИС</span>
           <h1>{pageTitle}</h1>
           <p>
             {isEmployee
@@ -271,7 +302,8 @@ export default function OrdersPage() {
           onClick={() => void loadOrders()}
           disabled={loading}
         >
-          ↻ Обновить
+          <RefreshCw size={16} aria-hidden="true" />
+          Обновить
         </button>
       </div>
 
@@ -314,7 +346,6 @@ export default function OrdersPage() {
             onClick={() => {
               setDateFilter('');
               setStatusFilter('');
-              setOfficeFilter('');
               setSearch('');
             }}
           >
@@ -322,16 +353,9 @@ export default function OrdersPage() {
           </button>
         </div>
 
+        <WeeklyCalendar date={dateFilter || isoDate(new Date())} onChange={setDateFilter}
+          caption={(day) => day === dateFilter ? 'Выбрано' : ''} />
         <div className="orders-filters">
-          <label>
-            <span>Дата заказа</span>
-            <input
-              type="date"
-              value={dateFilter}
-              onChange={(event) => setDateFilter(event.target.value)}
-            />
-          </label>
-
           <label>
             <span>Статус</span>
             <select
@@ -349,14 +373,11 @@ export default function OrdersPage() {
 
           {!isEmployee && (
             <label>
-              <span>ID офиса</span>
-              <input
-                type="number"
-                min="1"
-                placeholder="Например, 1"
-                value={officeFilter}
-                onChange={(event) => setOfficeFilter(event.target.value)}
-              />
+              <span>Офис</span>
+              <select value={officeFilter} onChange={(event) => { setOfficeFilter(event.target.value); setSelectedOrder(null); }}>
+                <option value="">Все офисы</option>
+                {offices.map((office) => <option key={office.id} value={office.id}>{office.name}</option>)}
+              </select>
             </label>
           )}
 
@@ -364,13 +385,24 @@ export default function OrdersPage() {
             <span>Поиск</span>
             <input
               type="search"
-              placeholder="Номер, сотрудник, организация..."
+              placeholder={isEmployee ? "Номер заказа" : "Номер, сотрудник, офис…"}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
           </label>
         </div>
       </div>
+
+      {canManage && bulkOrders.length > 0 && <div className="orders-filter-panel order-status-controls">
+        <label>Статус для всех заказов из списка{' '}
+          <select value={bulkStatus} onChange={(event) => setBulkStatus(event.target.value)}>
+            <option value="">Выберите статус</option>
+            {kitchenStatuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}
+          </select>
+        </label>{' '}
+        <button className="orders-reset-button" type="button" disabled={!bulkStatus || actionLoading || loading} onClick={() => setConfirmBulk(true)}>Изменить статус</button>
+        {confirmBulk && <InlineConfirmation message={`Заказов в выборке: ${bulkOrders.length}. Новый статус: ${statusLabels[bulkStatus as OrderStatus] ?? '—'}.`} action="Применить" cancel={() => setConfirmBulk(false)} confirm={() => void saveBulkStatus()} busy={actionLoading} />}
+      </div>}
 
       <div className="orders-content-grid">
         <div className="orders-table-panel">
@@ -498,13 +530,8 @@ export default function OrdersPage() {
                 </div>
 
                 <div>
-                  <span>Дата заказа</span>
+                  <span>Дата доставки</span>
                   <strong>{formatDate(selectedOrder.order_date)}</strong>
-                </div>
-
-                <div>
-                  <span>Меню</span>
-                  <strong>{selectedOrder.menu_title}</strong>
                 </div>
 
                 <div>
@@ -523,7 +550,7 @@ export default function OrdersPage() {
                     {selectedOrder.items.map((item) => (
                       <div className="order-item" key={item.id}>
                         <div>
-                          <strong>{item.product_name}</strong>
+                          <strong>{item.product_name}{item.is_unavailable && ' · Блюдо исключено'}</strong>
                           <span>
                             {formatMoney(item.price)} × {item.quantity}
                           </span>
@@ -541,6 +568,44 @@ export default function OrdersPage() {
                 </div>
               </div>
 
+              {workDetails && (
+                <div className="order-details-info">
+                  <div><span>Номер карты клиента</span><strong>{workDetails.client_card || '—'}</strong></div>
+                  <div><span>Телефон</span><strong>{workDetails.phone || '—'}</strong></div>
+                  <div><span>Окно заказов</span><strong>{workDetails.schedule.order_open_time?.slice(0, 5) || '—'}–{workDetails.schedule.order_close_time?.slice(0, 5) || '—'}</strong></div>
+                  <div><span>Доставка к</span><strong>{workDetails.schedule.planned_delivery_time?.slice(0, 5) || '—'}</strong></div>
+                </div>
+              )}
+
+              {canManage && (
+                <section className="order-action-section">
+                  <h3>Сообщить о проблеме с заказом</h3>
+                  <label>Сообщение сотруднику
+                    <textarea maxLength={500} value={issueMessage} onChange={(event) => setIssueMessage(event.target.value)} />
+                  </label>
+                  <button className="order-primary-button" disabled={actionLoading || !issueMessage.trim()}
+                    onClick={() => void sendIssue()}>Отправить уведомление</button>
+                  {!['cancelled', 'on_the_way', 'arrived'].includes(selectedOrder.status) && (
+                    <details>
+                      <summary><span>Изменить состав или отменить заказ</span><span className="order-disclosure-arrow" aria-hidden="true" /></summary>
+                      <label>Что изменить
+                        <select value={issueAction} onChange={(event) => { setIssueAction(event.target.value); setConfirmIssue(false); }}>
+                          <option value="">Выберите изменение</option>
+                          <option value="cancel">Отменить заказ</option>
+                          {selectedOrder.items.filter((item) => !item.is_unavailable).map((item) => (
+                            <option key={item.id} value={item.id}>Исключить: {item.product_name}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <button className="orders-reset-button" type="button" disabled={!issueAction || !issueMessage.trim() || actionLoading}
+                        onClick={() => setConfirmIssue(true)}>Применить изменение</button>
+                      {confirmIssue && <InlineConfirmation message="Изменить заказ и отправить сотруднику уведомление?"
+                        action="Подтвердить" cancel={() => setConfirmIssue(false)} confirm={() => { setConfirmIssue(false); void sendIssue(issueAction); }} />}
+                    </details>
+                  )}
+                </section>
+              )}
+
               <div className="order-details-section">
                 <h3>Комментарий к заказу</h3>
                 <p className="order-comment">
@@ -548,9 +613,17 @@ export default function OrdersPage() {
                 </p>
               </div>
 
-              {canManage && nextStatus && (
-                <div className="order-action-section">
-                  <h3>Управление заказом</h3>
+              {canManage && (kitchenStatuses.includes(selectedOrder.status) || selectedOrder.can_restore_delivery_status) && (
+                <div className="order-action-section order-status-controls">
+                  <h3>Изменить статус</h3>
+                  <label>Новый статус
+                    <select value={statusTarget} onChange={(event) => setStatusTarget(event.target.value)}>
+                      <option value="">Выберите статус</option>
+                      {(selectedOrder.can_restore_delivery_status ? (['ready'] as OrderStatus[]) : kitchenStatuses)
+                        .filter((status) => status !== selectedOrder.status)
+                        .map((status) => <option value={status} key={status}>{statusLabels[status]}</option>)}
+                    </select>
+                  </label>
 
                   <label>
                     <span>Комментарий к изменению статуса</span>
@@ -566,27 +639,15 @@ export default function OrdersPage() {
 
                   <button
                     className="order-primary-button"
-                    onClick={() => void handleStatusChange()}
-                    disabled={actionLoading}
+                    onClick={() => void handleStatusChange(statusTarget as OrderStatus)}
+                    disabled={actionLoading || !statusTarget}
                   >
-                    {actionLoading
-                      ? 'Сохраняем...'
-                      : `Изменить статус: ${statusLabels[nextStatus]}`}
+                    {actionLoading ? 'Сохраняем…' : 'Сохранить статус'}
                   </button>
                 </div>
               )}
 
-              {canCancelSelectedOrder && (
-                <div className="order-action-section">
-                  <button
-                    className="order-cancel-button"
-                    onClick={() => void handleCancelOrder()}
-                    disabled={actionLoading}
-                  >
-                    {actionLoading ? 'Отменяем...' : 'Отменить заказ'}
-                  </button>
-                </div>
-              )}
+
 
               <div className="order-details-section">
                 <h3>История статусов</h3>

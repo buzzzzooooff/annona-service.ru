@@ -34,6 +34,7 @@ class CustomUserAdmin(UserAdmin):
     )
 
     ordering = ('username',)
+    readonly_fields = ('privacy_consent_at', 'privacy_consent_version')
 
     fieldsets = UserAdmin.fieldsets + (
         (
@@ -42,6 +43,8 @@ class CustomUserAdmin(UserAdmin):
                 'fields': (
                     'role',
                     'is_first_login',
+                    'privacy_consent_at',
+                    'privacy_consent_version',
                 ),
             },
         ),

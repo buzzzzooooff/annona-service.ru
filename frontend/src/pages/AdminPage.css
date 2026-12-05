@@ -261,3 +261,57 @@
     max-width: none;
   }
 }
+
+.admin-record-group + .admin-record-group {
+  margin-top: 24px;
+}
+
+.admin-record-group h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+
+.admin-account-cell {
+  overflow-wrap: anywhere;
+}
+
+.admin-account-cell small {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink-muted);
+}
+
+.admin-password-control {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-password-control input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.admin-issued-password {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin-bottom: 24px;
+  padding: 18px;
+  border: 1px solid var(--border-cool);
+  border-radius: 12px;
+  background: var(--surface-cool);
+  overflow-wrap: anywhere;
+}
+
+.admin-issued-password code {
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: white;
+  color: var(--ink);
+  user-select: all;
+}
+
+.admin-office-checklist { display: grid; gap: 7px; padding: 10px; max-height: 220px; overflow: auto; border: 1px solid var(--border-cool); border-radius: 8px; }
+.admin-office-checklist label { display: flex; flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
+.admin-office-checklist input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; flex: 0 0 16px; }

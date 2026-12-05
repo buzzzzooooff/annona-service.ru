@@ -8,6 +8,8 @@ from rest_framework.permissions import IsAuthenticated
 from employees.models import KitchenOperatorProfile
 from organizations.models import Office
 
+from .access import get_accessible_offices
+from .permissions import CanManageOfficeSchedules
 from .models import OfficeSchedule, ScheduleException
 from .serializers import (
     OfficeScheduleSerializer,
@@ -15,62 +17,13 @@ from .serializers import (
 )
 
 
+
+
 class ScheduleAccessMixin:
-    permission_classes = [IsAuthenticated]
-
-    def check_office_access(self, office):
-        user = self.request.user
-
-        if user.role == 'superadmin':
-            return
-
-        if user.role != 'operator':
-            raise PermissionDenied('Недостаточно прав.')
-
-        try:
-            operator = KitchenOperatorProfile.objects.select_related(
-                'kitchen'
-            ).get(user=user)
-        except KitchenOperatorProfile.DoesNotExist:
-            raise PermissionDenied('Профиль оператора не найден.')
-
-        if not operator.kitchen.organizations.filter(
-            pk=office.organization_id
-        ).exists():
-            raise PermissionDenied('Нет доступа к этому офису.')
+    permission_classes = [IsAuthenticated, CanManageOfficeSchedules]
 
     def get_queryset(self):
-        queryset = super().get_queryset()
-
-        if self.request.user.role == 'superadmin':
-            return queryset
-
-        if self.request.user.role != 'operator':
-            return queryset.none()
-
-        try:
-            operator = KitchenOperatorProfile.objects.get(
-                user=self.request.user
-            )
-        except KitchenOperatorProfile.DoesNotExist:
-            return queryset.none()
-
-        return queryset.filter(
-            office__organization__in=operator.kitchen.organizations.all()
-        )
-
-    def perform_create(self, serializer):
-        office = serializer.validated_data['office']
-        self.check_office_access(office)
-        serializer.save()
-
-    def perform_update(self, serializer):
-        office = serializer.validated_data.get(
-            'office',
-            serializer.instance.office,
-        )
-        self.check_office_access(office)
-        serializer.save()
+        return super().get_queryset().filter(office__in=get_accessible_offices(self.request.user))
 
 
 class OfficeScheduleListCreateView(
@@ -154,8 +107,8 @@ from rest_framework.views import APIView
 from organizations.models import Office
 
 from .access import get_accessible_offices
+from .permissions import CanManageOfficeSchedules
 from .models import OfficeSchedule, ScheduleException
-from .permissions import IsSuperadminOrReadOnly
 from .serializers import (
     EffectiveScheduleSerializer,
     OfficeScheduleSerializer,
@@ -164,11 +117,26 @@ from .serializers import (
 from .services import get_effective_schedule
 
 
+class ScheduleOfficesView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        offices = get_accessible_offices(request.user).select_related('organization')
+        return Response([
+            {
+                'id': office.pk, 'name': office.name, 'city': office.city,
+                'organization': office.organization_id,
+                'organization_name': office.organization.name,
+            }
+            for office in offices
+        ])
+
+
 class OfficeScheduleViewSet(viewsets.ModelViewSet):
     serializer_class = OfficeScheduleSerializer
     permission_classes = [
         IsAuthenticated,
-        IsSuperadminOrReadOnly,
+        CanManageOfficeSchedules,
     ]
 
     def get_queryset(self):
@@ -236,7 +204,7 @@ class ScheduleExceptionViewSet(viewsets.ModelViewSet):
     serializer_class = ScheduleExceptionSerializer
     permission_classes = [
         IsAuthenticated,
-        IsSuperadminOrReadOnly,
+        CanManageOfficeSchedules,
     ]
 
     def get_queryset(self):

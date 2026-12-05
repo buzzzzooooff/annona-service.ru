@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 
 from .views import (
     EffectiveScheduleView,
+    ScheduleOfficesView,
     OfficeScheduleViewSet,
     ScheduleExceptionViewSet,
 )
@@ -22,6 +23,7 @@ router.register(
 )
 
 urlpatterns = [
+    path("offices/", ScheduleOfficesView.as_view(), name="schedule-offices"),
     path(
         "offices/<int:office_id>/effective/",
         EffectiveScheduleView.as_view(),

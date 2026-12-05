@@ -1,7 +1,7 @@
 export interface DailyLimit {
   id: number;
-  organization: number;
-  organization_name: string;
+  office: number;
+  office_name: string;
   amount: string;
   is_active: boolean;
   created_at: string;
@@ -36,9 +36,4 @@ export interface ScheduleException {
   order_close_time: string | null;
   planned_delivery_time: string | null;
   comment: string;
-}
-
-export interface SettingsOrganization {
-  id: number;
-  name: string;
 }

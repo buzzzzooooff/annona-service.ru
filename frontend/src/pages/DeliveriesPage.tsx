@@ -1,3 +1,8 @@
+import InlineConfirmation from '../components/InlineConfirmation';
+import { useOfficeScope } from '../officeScope';
+import WeeklyCalendar from '../components/WeeklyCalendar';
+import { api, getApiErrorMessage } from '../api';
+import { useAuth } from '../auth';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   changeDeliveryStatus,
@@ -38,6 +43,7 @@ const orderLabels: Record<OrderStatus, string> = {
 };
 
 const eligibleOrderStatuses: OrderStatus[] = [
+  'new',
   'accepted',
   'preparing',
   'packing',
@@ -51,24 +57,7 @@ function localDate(): string {
 }
 
 function getErrorMessage(error: unknown): string {
-  const apiError = error as {
-    response?: { data?: Record<string, unknown> };
-    message?: string;
-  };
-  const data = apiError.response?.data;
-
-  if (data) {
-    if (typeof data.detail === 'string') return data.detail;
-
-    return Object.entries(data)
-      .map(([key, value]) => {
-        const message = Array.isArray(value) ? value.join(' ') : String(value);
-        return `${key}: ${message}`;
-      })
-      .join(' ');
-  }
-
-  return apiError.message || 'Произошла ошибка. Попробуйте ещё раз.';
+  return getApiErrorMessage(error, 'Не удалось выполнить операцию с доставкой.');
 }
 
 function formatDateTime(value: string): string {
@@ -89,13 +78,20 @@ function formatDate(value: string): string {
   return `${day}.${month}.${year}`;
 }
 
-function toDateTimeLocal(value: string): string {
-  if (!value) return '';
-  const date = new Date(value);
-  const localDate = new Date(
-    date.getTime() - date.getTimezoneOffset() * 60000,
-  );
-  return localDate.toISOString().slice(0, 16);
+function toDateTimeLocal(value: string, zone: string): string {
+  return new Intl.DateTimeFormat('sv-SE', {
+    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(new Date(value)).replace(' ', 'T');
+}
+
+function officeTimestamp(local: string, zone: string) {
+  const target = Date.parse(`${local}Z`);
+  let instant = target;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    instant += target - Date.parse(`${toDateTimeLocal(new Date(instant).toISOString(), zone)}Z`);
+  }
+  return new Date(instant).toISOString();
 }
 
 function statusClass(status: DeliveryStatus): string {
@@ -119,16 +115,22 @@ function nextDeliveryStatuses(
 }
 
 export default function DeliveriesPage() {
+  const admin = useAuth().user?.role === 'superadmin';
   const [options, setOptions] = useState<DeliveryOptions | null>(null);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [selectedDelivery, setSelectedDelivery] = useState<Delivery | null>(null);
 
   const [date, setDate] = useState(localDate());
-  const [organizationId, setOrganizationId] = useState('');
-  const [officeId, setOfficeId] = useState('');
-  const [plannedArrival, setPlannedArrival] = useState(`${localDate()}T12:00`);
+  const { officeId: scopeOffice } = useOfficeScope();
+  const [localOffice, setOfficeId] = useState('');
+  const officeId = scopeOffice || localOffice;
+  const [confirmUndo, setConfirmUndo] = useState<number>();
+  const [confirmation, setConfirmation] = useState<DeliveryStatus>();
+  const [plannedArrival, setPlannedArrival] = useState('');
   const [plannedArrivalEdit, setPlannedArrivalEdit] = useState('');
+  const [editTime, setEditTime] = useState(false);
+  const [editInitialTime, setEditInitialTime] = useState(false);
   const [selectedOrderIds, setSelectedOrderIds] = useState<number[]>([]);
   const [statusComment, setStatusComment] = useState('');
 
@@ -138,20 +140,33 @@ export default function DeliveriesPage() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const selectedOrganization = options?.organizations.find(
-    (organization) => String(organization.id) === organizationId,
-  );
+  const offices = options?.organizations.flatMap((organization) =>
+    organization.offices.map((office) => ({ ...office, organizationId: organization.id }))) ?? [];
+  const selectedOffice = offices.find((office) => String(office.id) === officeId);
+  const visibleDeliveries = deliveries.filter((delivery) => delivery.delivery_date === date && (!scopeOffice || String(delivery.office) === scopeOffice));
 
-  const offices = selectedOrganization?.offices ?? [];
+  useEffect(() => {
+    let active = true;
+    setPlannedArrival('');
+    setEditInitialTime(false);
+    if (officeId && date) {
+      api.get<{ planned_delivery_time: string | null }>(`/schedules/offices/${officeId}/effective/`, { params: { date } })
+        .then(({ data }) => {
+          if (active && data.planned_delivery_time) setPlannedArrival(`${date}T${data.planned_delivery_time.slice(0, 5)}`);
+        }).catch((failure) => { if (active) setError(getErrorMessage(failure)); });
+    }
+    return () => { active = false; };
+  }, [officeId, date]);
 
   const loadDeliveries = useCallback(async () => {
-    const data = await getDeliveries({ date });
+    const data = await getDeliveries({ date, office: scopeOffice });
     setDeliveries(data);
     setSelectedDelivery((current) => {
-      if (!current) return null;
-      return data.find((delivery) => delivery.id === current.id) ?? null;
+      return data.find((delivery) => delivery.id === current?.id) ?? data[0] ?? null;
     });
-  }, [date]);
+  }, [date, scopeOffice]);
+
+  useEffect(() => { setSelectedDelivery(null); setConfirmation(undefined); }, [date, scopeOffice]);
 
   const loadOrders = useCallback(async () => {
     if (!officeId || !date) {
@@ -184,14 +199,8 @@ export default function DeliveriesPage() {
 
         setOptions(data);
 
-        const firstOrganization = data.organizations[0];
-        if (firstOrganization) {
-          setOrganizationId(String(firstOrganization.id));
-
-          if (firstOrganization.offices[0]) {
-            setOfficeId(String(firstOrganization.offices[0].id));
-          }
-        }
+        const firstOffice = data.organizations.flatMap(({ offices }) => offices)[0];
+        if (firstOffice) setOfficeId(String(firstOffice.id));
       } catch (err) {
         if (active) setError(getErrorMessage(err));
       } finally {
@@ -199,12 +208,13 @@ export default function DeliveriesPage() {
       }
     }
 
-    void initialize();
+    if (admin) setLoading(false);
+    else void initialize();
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [admin]);
 
   useEffect(() => {
     void loadDeliveries().catch((err) => setError(getErrorMessage(err)));
@@ -233,6 +243,10 @@ export default function DeliveriesPage() {
     [orders, packagedOrderIds],
   );
 
+  const existingDelivery = deliveries.find((delivery) => String(delivery.office) === officeId &&
+    ['planned', 'preparing', 'ready', 'on_the_way', 'delayed'].includes(delivery.status));
+  const canAppend = Boolean(existingDelivery && ['planned', 'preparing', 'ready'].includes(existingDelivery.status));
+
   const selectedOrdersTotal = useMemo(
     () => availableOrders
       .filter((order) => selectedOrderIds.includes(order.id))
@@ -251,8 +265,8 @@ export default function DeliveriesPage() {
   async function handleCreateDelivery(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!options || !organizationId || !officeId) {
-      setError('Выберите организацию и офис.');
+    if (!options || !selectedOffice) {
+      setError('Выберите офис.');
       return;
     }
 
@@ -261,7 +275,7 @@ export default function DeliveriesPage() {
       return;
     }
 
-    if (!plannedArrival) {
+    if (!plannedArrival && !canAppend) {
       setError('Укажите плановое время прибытия.');
       return;
     }
@@ -273,15 +287,16 @@ export default function DeliveriesPage() {
     try {
       const delivery = await createDelivery({
         kitchen_id: options.kitchen.id,
-        organization_id: Number(organizationId),
+        organization_id: selectedOffice.organizationId,
         office_id: Number(officeId),
         delivery_date: date,
-        planned_arrival: new Date(plannedArrival).toISOString(),
+        append: canAppend,
+        planned_arrival: canAppend ? undefined : officeTimestamp(plannedArrival, selectedOffice.timezone),
         order_ids: selectedOrderIds,
       });
 
       setSelectedOrderIds([]);
-      setSuccess(`Доставка №${delivery.id} успешно создана.`);
+      setSuccess(`${delivery.reference}: заказы сохранены.`);
       await Promise.all([loadDeliveries(), loadOrders()]);
     } catch (err) {
       setError(getErrorMessage(err));
@@ -307,10 +322,11 @@ export default function DeliveriesPage() {
     try {
       const updated = await updateDeliveryPlannedArrival(
         selectedDelivery.id,
-        new Date(plannedArrivalEdit).toISOString(),
+        officeTimestamp(plannedArrivalEdit, selectedDelivery.office_timezone),
       );
       setSelectedDelivery(updated);
-      setPlannedArrivalEdit(toDateTimeLocal(updated.planned_arrival));
+      setPlannedArrivalEdit(toDateTimeLocal(updated.planned_arrival, updated.office_timezone));
+      setEditTime(false);
       setSuccess('Плановое время прибытия обновлено.');
       await loadDeliveries();
     } catch (err) {
@@ -320,21 +336,20 @@ export default function DeliveriesPage() {
     }
   }
 
-  async function handleStatusChange(status: DeliveryStatus) {
+  const latestStatus = selectedDelivery?.status_history[0];
+  const undoStatus = latestStatus?.comment !== 'Исправление статуса доставки.'
+    && latestStatus?.new_status === selectedDelivery?.status && latestStatus?.old_status;
+
+  async function handleStatusChange(status: DeliveryStatus, prepareOrders = false, undo = false) {
     if (!selectedDelivery) return;
 
-    if (status === 'delayed' && !statusComment.trim()) {
+    if (!undo && status === 'delayed' && !statusComment.trim()) {
       setError('Укажите причину задержки.');
       return;
     }
 
-    const confirmation =
-      status === 'cancelled'
-        ? window.confirm('Отменить эту доставку?')
-        : true;
-
-    if (!confirmation) return;
-
+    setConfirmation(undefined);
+    setConfirmUndo(undefined);
     setActionLoading(true);
     setError('');
     setSuccess('');
@@ -343,6 +358,8 @@ export default function DeliveriesPage() {
       const data: ChangeDeliveryStatusData = {
         status,
         comment: statusComment.trim(),
+        prepare_orders: prepareOrders,
+        undo,
       };
 
       const updated = await changeDeliveryStatus(selectedDelivery.id, data);
@@ -351,7 +368,11 @@ export default function DeliveriesPage() {
       setSuccess(`Статус доставки изменён: ${deliveryLabels[status]}.`);
       await Promise.all([loadDeliveries(), loadOrders()]);
     } catch (err) {
-      setError(getErrorMessage(err));
+      const message = getErrorMessage(err);
+      if (!undo && status === 'on_the_way' && !prepareOrders && message.includes('не все заказы готовы')) {
+        setConfirmation('on_the_way');
+        await loadDeliveries().catch(() => undefined);
+      } else setError(message);
     } finally {
       setActionLoading(false);
     }
@@ -392,50 +413,15 @@ export default function DeliveriesPage() {
           <h2>Параметры доставки</h2>
         </div>
 
+        <WeeklyCalendar date={date} onChange={setDate} caption={(day) => day === date ? 'Выбрано' : ''} />
+        {!admin && (
         <div className="deliveries-filters">
-          <label>
-            <span>Дата доставки</span>
-            <input
-              type="date"
-              value={date}
-              onChange={(event) => {
-                setDate(event.target.value);
-                setPlannedArrival(`${event.target.value}T12:00`);
-              }}
-            />
-          </label>
-
-          <label>
-            <span>Организация</span>
-            <select
-              value={organizationId}
-              onChange={(event) => {
-                const value = event.target.value;
-                setOrganizationId(value);
-                const organization = options?.organizations.find(
-                  (item) => String(item.id) === value,
-                );
-                setOfficeId(
-                  organization?.offices[0]
-                    ? String(organization.offices[0].id)
-                    : '',
-                );
-              }}
-            >
-              {options?.organizations.map((organization) => (
-                <option key={organization.id} value={organization.id}>
-                  {organization.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
           <label>
             <span>Офис</span>
             <select
               value={officeId}
               onChange={(event) => setOfficeId(event.target.value)}
-              disabled={!offices.length}
+              disabled={!offices.length || Boolean(scopeOffice)}
             >
               {offices.map((office) => (
                 <option key={office.id} value={office.id}>
@@ -445,9 +431,11 @@ export default function DeliveriesPage() {
             </select>
           </label>
         </div>
+        )}
       </section>
 
-      <div className="deliveries-content-grid">
+      <div className="deliveries-content-grid" style={admin ? { gridTemplateColumns: '1fr' } : undefined}>
+        {!admin && (
         <section className="deliveries-panel">
           <div className="deliveries-section-heading">
             <div>
@@ -462,10 +450,15 @@ export default function DeliveriesPage() {
             <p className="deliveries-empty">Выберите офис с доступными заказами.</p>
           ) : availableOrders.length === 0 ? (
             <p className="deliveries-empty">
-              Нет заказов, доступных для включения в доставку на эту дату.
+              Для этого офиса и даты нет свободных заказов. Уже включённые заказы видны в списке доставок. Заказы, которые ранее отметили «В пути» или «Прибыл» без доставки, можно вернуть в статус «Готов к отправке» через «Заказы».
             </p>
           ) : (
             <div className="deliveries-order-list">
+              <label className="delivery-order-row">
+                <input type="checkbox" checked={availableOrders.length > 0 && availableOrders.every(({ id }) => selectedOrderIds.includes(id))}
+                  onChange={(event) => setSelectedOrderIds(event.target.checked ? availableOrders.map(({ id }) => id) : [])} />
+                <strong>Выбрать все заказы</strong>
+              </label>
               {availableOrders.map((order) => (
                 <label className="deliveries-order-row" key={order.id}>
                   <input
@@ -501,15 +494,14 @@ export default function DeliveriesPage() {
               </div>
             </div>
 
-            <label>
-              <span>Плановое время прибытия</span>
-              <input
-                type="datetime-local"
-                value={plannedArrival}
-                onChange={(event) => setPlannedArrival(event.target.value)}
-                required
-              />
-            </label>
+            {existingDelivery ? <p>{canAppend ? `Заказы будут добавлены в доставку ${existingDelivery.reference}.` : `Доставка ${existingDelivery.reference} уже отправлена.`}</p> : editInitialTime ? <label>
+              <span>Плановое время прибытия по времени офиса</span>
+              <input type="datetime-local" value={plannedArrival}
+                onChange={(event) => setPlannedArrival(event.target.value)} required />
+            </label> : <div>
+              <strong>Плановое прибытие: {plannedArrival ? plannedArrival.slice(11) : 'время не задано в расписании'}</strong>{' '}
+              <button type="button" className="deliveries-refresh" onClick={() => setEditInitialTime(true)}>Изменить</button>
+            </div>}
 
             <button
               className="deliveries-primary-button"
@@ -517,15 +509,16 @@ export default function DeliveriesPage() {
               disabled={
                 actionLoading ||
                 !officeId ||
-                !selectedOrderIds.length ||
+                !selectedOrderIds.length || (existingDelivery ? !canAppend : !plannedArrival) ||
                 ordersLoading
               }
             >
-              {actionLoading ? 'Обработка...' : 'Создать доставку'}
+              {actionLoading ? 'Обработка...' : canAppend ? 'Добавить в доставку' : 'Создать доставку'}
             </button>
           </form>
         </section>
 
+        )}
         <section className="deliveries-panel">
           <div className="deliveries-section-heading">
             <div>
@@ -534,11 +527,11 @@ export default function DeliveriesPage() {
             </div>
           </div>
 
-          {deliveries.length === 0 ? (
+          {visibleDeliveries.length === 0 ? (
             <p className="deliveries-empty">На эту дату доставок пока нет.</p>
           ) : (
             <div className="deliveries-list">
-              {deliveries.map((delivery) => (
+              {visibleDeliveries.map((delivery) => (
                 <button
                   type="button"
                   key={delivery.id}
@@ -547,22 +540,20 @@ export default function DeliveriesPage() {
                   }`}
                   onClick={() => {
                     setSelectedDelivery(delivery);
-                    setPlannedArrivalEdit(toDateTimeLocal(delivery.planned_arrival));
+                    setConfirmation(undefined);
+                    setEditTime(false);
+                    setPlannedArrivalEdit(toDateTimeLocal(delivery.planned_arrival, delivery.office_timezone));
                     setStatusComment('');
                     setError('');
                   }}
                 >
                   <span className="deliveries-list-item-top">
-                    <strong>Доставка №{delivery.id}</strong>
+                    <strong>{delivery.office_name} · {delivery.reference}</strong>
                     <span className={statusClass(delivery.status)}>
                       {deliveryLabels[delivery.status]}
                     </span>
                   </span>
                   <span className="deliveries-list-item-office">
-                    {delivery.packages[0]?.employee_name
-                      ? `${delivery.package_count} пак.`
-                      : `${delivery.package_count} пак.`}
-                    {' · '}
                     прибытие {formatDateTime(delivery.planned_arrival)}
                   </span>
                 </button>
@@ -573,7 +564,7 @@ export default function DeliveriesPage() {
           {selectedDelivery && (
             <div className="delivery-details">
               <div className="delivery-details-heading">
-                <h3>Доставка №{selectedDelivery.id}</h3>
+                <h3>{selectedDelivery.office_name} · {selectedDelivery.reference}</h3>
                 <span className={statusClass(selectedDelivery.status)}>
                   {deliveryLabels[selectedDelivery.status]}
                 </span>
@@ -582,8 +573,10 @@ export default function DeliveriesPage() {
               <dl className="delivery-meta">
                 <div>
                   <dt>Плановое прибытие</dt>
-                  <dd>{formatDateTime(selectedDelivery.planned_arrival)}</dd>
-                  {['planned', 'preparing', 'ready'].includes(selectedDelivery.status) && (
+                  <dd>{toDateTimeLocal(selectedDelivery.planned_arrival, selectedDelivery.office_timezone).replace('T', ' · ')}</dd>
+                  {['planned', 'preparing', 'ready'].includes(selectedDelivery.status) && !editTime &&
+                    <button className="deliveries-refresh" type="button" onClick={() => { setPlannedArrivalEdit(toDateTimeLocal(selectedDelivery.planned_arrival, selectedDelivery.office_timezone)); setEditTime(true); }}>Изменить</button>}
+                  {editTime && ['planned', 'preparing', 'ready'].includes(selectedDelivery.status) && (
                     <form
                       className="delivery-arrival-edit"
                       onSubmit={handlePlannedArrivalUpdate}
@@ -607,18 +600,6 @@ export default function DeliveriesPage() {
                     </form>
                   )}
                 </div>
-                <div>
-                  <dt>Отправление</dt>
-                  <dd>{formatDateTime(selectedDelivery.actual_departure ?? '')}</dd>
-                </div>
-                <div>
-                  <dt>Фактическое прибытие</dt>
-                  <dd>{formatDateTime(selectedDelivery.actual_arrival ?? '')}</dd>
-                </div>
-                <div>
-                  <dt>Количество пакетов</dt>
-                  <dd>{selectedDelivery.package_count}</dd>
-                </div>
               </dl>
 
               <h4>Состав доставки</h4>
@@ -627,7 +608,7 @@ export default function DeliveriesPage() {
                   <div key={item.id}>
                     <span>Пакет №{item.package_number}</span>
                     <strong>Заказ №{item.order_number}</strong>
-                    <small>{item.employee_name}</small>
+                    <small>{item.employee_name}{!item.is_active && ' · Исключён из доставки'}</small>
                   </div>
                 ))}
               </div>
@@ -638,6 +619,19 @@ export default function DeliveriesPage() {
                 </p>
               )}
 
+              {confirmation && <InlineConfirmation
+                message={confirmation === 'on_the_way'
+                  ? `В доставке ${selectedDelivery.office_name} не все заказы готовы. Отметить готовыми заказы этой доставки и отправить её?`
+                  : `Отменить доставку ${selectedDelivery.reference}?`}
+                action={confirmation === 'on_the_way' ? 'Отметить готовыми и отправить' : 'Подтвердить отмену'}
+                cancel={() => setConfirmation(undefined)}
+                confirm={() => void handleStatusChange(confirmation, confirmation === 'on_the_way')}
+                busy={actionLoading} />}
+              {undoStatus && (confirmUndo === selectedDelivery.id
+                ? <InlineConfirmation message={`Вернуть статус «${deliveryLabels[undoStatus]}»?`} action="Вернуть статус"
+                  cancel={() => setConfirmUndo(undefined)} confirm={() => void handleStatusChange(undoStatus, false, true)} busy={actionLoading} />
+                : <button className="deliveries-refresh" type="button" disabled={actionLoading}
+                  onClick={() => setConfirmUndo(selectedDelivery.id)}>Вернуть предыдущий статус</button>)}
               {nextDeliveryStatuses(selectedDelivery.status).length > 0 && (
                 <div className="delivery-actions">
                   {nextDeliveryStatuses(selectedDelivery.status).includes('delayed') && (
@@ -661,7 +655,12 @@ export default function DeliveriesPage() {
                           : 'deliveries-primary-button'
                       }
                       disabled={actionLoading}
-                      onClick={() => void handleStatusChange(status)}
+                      onClick={() => {
+                        if (status === 'cancelled' || (status === 'on_the_way' && selectedDelivery.packages.some(
+                          (pkg) => pkg.is_active && pkg.order_status !== 'ready',
+                        ))) setConfirmation(status);
+                        else void handleStatusChange(status);
+                      }}
                     >
                       {status === 'cancelled'
                         ? 'Отменить доставку'

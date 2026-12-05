@@ -4,7 +4,7 @@ from rest_framework.test import APIClient
 from accounts.models import User
 from employees.models import KitchenOperatorProfile
 from organizations.models import (
-    Organization,
+    Organization, Office,
     Kitchen,
     KitchenOrganization,
 )
@@ -66,45 +66,27 @@ class OrganizationProductPermissionTests(TestCase):
         self.operator_client = APIClient()
         self.operator_client.force_login(self.operator)
 
-    def test_operator_can_update_price_and_availability(self):
+    def test_operator_cannot_update_price_and_availability(self):
         response = self.operator_client.patch(
             f'/api/catalog/organization-products/{self.organization_product.pk}/',
-            {
-                'price': '420.00',
-                'is_available': False,
-            },
-            format='json',
+            {'price': '420.00', 'is_available': False}, format='json',
         )
+        self.assertEqual(response.status_code, 403)
 
-        self.assertEqual(response.status_code, 200)
-
-        self.organization_product.refresh_from_db()
-        self.assertEqual(str(self.organization_product.price), '420.00')
-        self.assertFalse(self.organization_product.is_available)
-
-    def test_operator_cannot_reassign_organization_or_product(self):
-        response = self.operator_client.patch(
-            f'/api/catalog/organization-products/{self.organization_product.pk}/',
-            {
-                'organization': self.other_organization.pk,
-                'product': self.other_product.pk,
-                'price': '390.00',
-            },
-            format='json',
-        )
-
-        self.assertEqual(response.status_code, 200)
-
-        self.organization_product.refresh_from_db()
-        self.assertEqual(
-            self.organization_product.organization_id,
-            self.organization.pk,
-        )
-        self.assertEqual(
-            self.organization_product.product_id,
-            self.product.pk,
-        )
-        self.assertEqual(str(self.organization_product.price), '390.00')
+    def test_only_admin_can_assign_office_prices(self):
+        office = Office.objects.create(organization=self.organization, kitchen=self.kitchen, name='Офис')
+        url = '/api/catalog/office-prices/'
+        data = {'office': office.pk, 'product': self.product.pk, 'price': '420.00'}
+        self.assertEqual(self.operator_client.post(url, data, format='json').status_code, 403)
+        admin = User.objects.create_user(username='office-price-admin', role='superadmin')
+        client = APIClient()
+        client.force_authenticate(admin)
+        created = client.post(url, data, format='json')
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertEqual(created.data['office'], office.pk)
+        repeated = client.post(url, data, format='json')
+        self.assertEqual(repeated.status_code, 400, repeated.data)
+        self.assertIn('уже есть цена', str(repeated.data))
 
     def test_superadmin_can_reassign_organization_and_product(self):
         superadmin = User.objects.create_user(

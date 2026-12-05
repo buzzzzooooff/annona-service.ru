@@ -1,0 +1,61 @@
+{% load static %}
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="{% get_static_prefix %}annona.svg">
+  <title>{% block title %}{% endblock %} — Аннона Сервис</title>
+  <style>
+    body {
+      margin: 0;
+      background: #f3f3f3;
+      color: #000;
+      font: 12pt/1.15 "Times New Roman", "Liberation Serif", Times, serif;
+    }
+    main {
+      box-sizing: border-box;
+      max-width: 210mm;
+      margin: 1.5rem auto;
+      padding: 20mm clamp(1rem, 5vw, 15mm) 20mm clamp(1rem, 5vw, 20mm);
+      background: #fff;
+      overflow-wrap: anywhere;
+    }
+    p {
+      margin: 0 0 3pt;
+      text-align: justify;
+      text-indent: 10mm;
+    }
+    .approval {
+      margin-bottom: 1.15em;
+    }
+    .approval p {
+      margin: 0;
+      text-align: right;
+      text-indent: 0;
+    }
+    h1, h2 {
+      font: bold 1em/1.15 "Times New Roman", "Liberation Serif", Times, serif;
+      text-align: center;
+    }
+    h1 { margin: 0; }
+    h2 { margin: 6pt 0 4pt; }
+    .consent-title { margin-bottom: 1.15em; }
+    a { color: inherit; }
+    @media (max-width: 600px) {
+      main { margin: 0; padding-block: 1.5rem; }
+    }
+    @page { size: A4; margin: 20mm 15mm 20mm 20mm; }
+    @media print {
+      body { background: white; }
+      main { margin: 0; padding: 0; }
+      h1, h2 { break-after: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    {% block document %}{% endblock %}
+  </main>
+</body>
+</html>

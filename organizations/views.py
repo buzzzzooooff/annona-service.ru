@@ -42,7 +42,7 @@ class OfficeListCreateView(
     generics.ListCreateAPIView,
 ):
     queryset = Office.objects.select_related(
-        'organization'
+        'organization', 'kitchen'
     ).all().order_by('name')
     serializer_class = OfficeSerializer
 
@@ -62,7 +62,7 @@ class OfficeDetailView(
     SuperAdminOnly,
     generics.RetrieveUpdateAPIView,
 ):
-    queryset = Office.objects.select_related('organization')
+    queryset = Office.objects.select_related('organization', 'kitchen')
     serializer_class = OfficeSerializer
 
 

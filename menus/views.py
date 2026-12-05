@@ -1,3 +1,4 @@
+from django.db.models import Q
 
 from django.db import transaction
 from django.utils.dateparse import parse_date
@@ -9,6 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from catalog.models import OrganizationProduct
 from employees.models import EmployeeProfile, KitchenOperatorProfile
 from organizations.models import Kitchen
 
@@ -24,25 +26,31 @@ class MenuListView(generics.ListAPIView):
 
     def get_queryset(self):
         queryset = Menu.objects.prefetch_related(
-            'items__organization_product__product__category'
+            'items__organization_product__product__category', 'items__planned_stock'
         ).all()
 
         user = self.request.user
 
         if user.role == 'employee':
-            profile = get_object_or_404(EmployeeProfile, user=user)
-            queryset = queryset.filter(
-                organization=profile.organization,
-                is_published=True,
-            )
-        elif user.role == 'operator':
             profile = get_object_or_404(
-                KitchenOperatorProfile,
+                EmployeeProfile.objects.select_related('office__kitchen', 'organization'),
                 user=user,
             )
+            if (
+                not profile.office.kitchen_id or not profile.office.is_active
+                or not profile.office.kitchen.is_active or not profile.organization.is_active
+                or profile.office.organization_id != profile.organization_id
+            ):
+                return queryset.none()
             queryset = queryset.filter(
-                organization__in=profile.kitchen.organizations.all(),
-            )
+                kitchen_id=profile.office.kitchen_id, is_published=True,
+                items__organization_product__organization_id=profile.organization_id,
+            ).filter(
+                Q(office_id=profile.office_id) | Q(office__isnull=True)
+            ).exclude(
+                office__isnull=True,
+                date__in=Menu.objects.filter(office_id=profile.office_id).values('date'),
+            ).distinct()
         elif user.role != 'superadmin':
             return queryset.none()
 
@@ -63,28 +71,15 @@ class MenuCreateView(generics.CreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def perform_create(self, serializer):
-        if self.request.user.role not in ('operator', 'superadmin'):
+        if self.request.user.role != 'superadmin':
             raise PermissionDenied('Недостаточно прав.')
 
-        organization = serializer.validated_data['organization']
+        organization = serializer.validated_data.get('organization')
 
-        if not organization.is_active:
+        if not organization or not organization.is_active:
             raise PermissionDenied(
                 'Нельзя создавать меню для неактивной организации.'
             )
-
-        if self.request.user.role == 'operator':
-            profile = get_object_or_404(
-                KitchenOperatorProfile,
-                user=self.request.user,
-            )
-            if not profile.kitchen.is_active:
-                raise PermissionDenied('Кухня временно отключена.')
-
-            if not profile.kitchen.organizations.filter(
-                pk=organization.pk
-            ).exists():
-                raise PermissionDenied('Нет доступа к организации.')
 
         serializer.save()
 
@@ -93,27 +88,19 @@ class MenuDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = MenuSerializer
     permission_classes = [IsAuthenticated]
     queryset = Menu.objects.prefetch_related(
-        'items__organization_product__product__category'
+        'items__organization_product__product__category', 'items__planned_stock'
     )
 
     def check_object_permissions(self, request, obj):
         super().check_object_permissions(request, obj)
 
         if request.user.role == 'superadmin':
+            office_id = obj.office_id if isinstance(obj, Menu) else obj.menu.office_id
+            if office_id and request.method not in ('GET', 'HEAD', 'OPTIONS'):
+                raise PermissionDenied('Меню офиса изменяет заведующий.')
             return
 
-        if request.user.role != 'operator':
-            raise PermissionDenied('Недостаточно прав.')
-
-        profile = get_object_or_404(
-            KitchenOperatorProfile,
-            user=request.user,
-        )
-
-        if not profile.kitchen.organizations.filter(
-            pk=obj.organization_id
-        ).exists():
-            raise PermissionDenied('Нет доступа к меню.')
+        raise PermissionDenied('Недостаточно прав.')
 
     def perform_update(self, serializer):
         if serializer.instance.is_published:
@@ -134,28 +121,18 @@ class MenuPublishView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
-        if request.user.role not in ('operator', 'superadmin'):
+        if request.user.role != 'superadmin':
             raise PermissionDenied('Недостаточно прав.')
 
         menu = get_object_or_404(Menu, pk=pk)
 
-        if not menu.organization.is_active:
+        if menu.organization and not menu.organization.is_active:
             raise PermissionDenied(
                 'Нельзя публиковать меню неактивной организации.'
             )
 
-        if request.user.role == 'operator':
-            profile = get_object_or_404(
-                KitchenOperatorProfile,
-                user=request.user,
-            )
-            if not profile.kitchen.is_active:
-                raise PermissionDenied('Кухня временно отключена.')
-
-            if not profile.kitchen.organizations.filter(
-                pk=menu.organization_id
-            ).exists():
-                raise PermissionDenied('Нет доступа к меню.')
+        if menu.office_id or (menu.kitchen_id and not menu.organization_id):
+            raise PermissionDenied('Публикация меню кухни доступна заведующему.')
 
         if not menu.items.exists():
             return Response(
@@ -174,11 +151,13 @@ class MenuItemCreateView(generics.CreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def perform_create(self, serializer):
-        if self.request.user.role not in ('operator', 'superadmin'):
+        if self.request.user.role != 'superadmin':
             raise PermissionDenied('Недостаточно прав.')
 
         menu = serializer.validated_data['menu']
 
+        if not menu.organization_id:
+            raise PermissionDenied('Меню кухни редактирует заведующий.')
         if not menu.organization.is_active:
             raise PermissionDenied(
                 'Нельзя добавлять блюда в меню неактивной организации.'
@@ -186,19 +165,6 @@ class MenuItemCreateView(generics.CreateAPIView):
 
         if menu.is_published:
             raise PermissionDenied('Меню уже опубликовано.')
-
-        if self.request.user.role == 'operator':
-            profile = get_object_or_404(
-                KitchenOperatorProfile,
-                user=self.request.user,
-            )
-            if not profile.kitchen.is_active:
-                raise PermissionDenied('Кухня временно отключена.')
-
-            if not profile.kitchen.organizations.filter(
-                pk=menu.organization_id
-            ).exists():
-                raise PermissionDenied('Нет доступа к меню.')
 
         serializer.save()
 
@@ -215,22 +181,17 @@ class MenuItemDetailView(generics.RetrieveUpdateDestroyAPIView):
         super().check_object_permissions(request, obj)
 
         if request.user.role == 'superadmin':
+            office_id = obj.office_id if isinstance(obj, Menu) else obj.menu.office_id
+            if office_id and request.method not in ('GET', 'HEAD', 'OPTIONS'):
+                raise PermissionDenied('Меню офиса изменяет заведующий.')
             return
 
-        if request.user.role != 'operator':
-            raise PermissionDenied('Недостаточно прав.')
-
-        profile = get_object_or_404(
-            KitchenOperatorProfile,
-            user=request.user,
-        )
-
-        if not profile.kitchen.organizations.filter(
-            pk=obj.menu.organization_id
-        ).exists():
-            raise PermissionDenied('Нет доступа к позиции меню.')
+        raise PermissionDenied('Недостаточно прав.')
 
     def perform_update(self, serializer):
+        target_menu = serializer.validated_data.get('menu', serializer.instance.menu)
+        if target_menu.office_id:
+            raise PermissionDenied('Меню офиса изменяет заведующий.')
         if serializer.instance.menu.is_published:
             raise PermissionDenied('Опубликованное меню нельзя менять.')
         serializer.save()
@@ -274,6 +235,7 @@ class KitchenProductsView(APIView):
             'organization_product',
             'organization_product__product',
             'organization_product__organization',
+            'organization_product__office',
         ).order_by('organization_product__product__name')
 
         return Response({
@@ -287,6 +249,8 @@ class KitchenProductsView(APIView):
                     'organization_product_id': item.organization_product_id,
                     'product_name': item.organization_product.product.name,
                     'organization_name': item.organization_product.organization.name,
+                    'office_id': item.organization_product.office_id,
+                    'office_name': item.organization_product.office.name if item.organization_product.office_id else None,
                     'price': str(item.organization_product.price),
                     'is_active': item.is_active,
                 }
@@ -300,13 +264,11 @@ class KitchenProductsView(APIView):
 
         kitchen = get_object_or_404(Kitchen, pk=request.data.get('kitchen_id'))
         organization_product = get_object_or_404(
-            __import__('catalog.models', fromlist=['OrganizationProduct']).OrganizationProduct,
+            OrganizationProduct,
             pk=request.data.get('organization_product_id'),
         )
 
-        if not kitchen.organizations.filter(
-            pk=organization_product.organization_id
-        ).exists():
+        if not kitchen.offices.filter(organization_id=organization_product.organization_id).exists():
             raise PermissionDenied(
                 'Кухня не обслуживает организацию выбранного блюда.'
             )
@@ -400,6 +362,7 @@ class KitchenStockView(APIView):
         ).select_related(
             'organization_product__product',
             'organization_product__organization',
+            'organization_product__office',
         ).order_by('organization_product__product__name')
 
         rows = []
@@ -441,6 +404,7 @@ class KitchenStockView(APIView):
                 'organization_product_id': product.organization_product_id,
                 'product_name': product.organization_product.product.name,
                 'organization_name': product.organization_product.organization.name,
+                'office_name': product.organization_product.office.name if product.organization_product.office_id else None,
                 'price': str(product.organization_product.price),
                 'stock_id': stock.id if stock else None,
                 'prepared_quantity': prepared,
@@ -458,20 +422,10 @@ class KitchenStockView(APIView):
 
     @transaction.atomic
     def post(self, request):
-        if request.user.role not in ('operator', 'superadmin'):
-            raise PermissionDenied('Недостаточно прав.')
+        if request.user.role != 'superadmin':
+            raise PermissionDenied('Порции настраивает заведующий в сводке меню.')
 
-        if request.user.role == 'operator':
-            profile = get_object_or_404(
-                KitchenOperatorProfile,
-                user=request.user,
-            )
-            kitchen = profile.kitchen
-        else:
-            kitchen = get_object_or_404(
-                Kitchen,
-                pk=request.data.get('kitchen_id'),
-            )
+        kitchen = get_object_or_404(Kitchen, pk=request.data.get('kitchen_id'))
 
         try:
             kitchen_product_id = int(request.data.get('kitchen_product_id'))
@@ -487,6 +441,9 @@ class KitchenStockView(APIView):
             kitchen=kitchen,
             is_active=True,
         )
+
+        if kitchen_product.organization_product.office_id:
+            raise PermissionDenied('Порции офисного меню настраивает заведующий.')
 
         raw_date = request.data.get('date')
         target_date = parse_date(raw_date) if raw_date else None

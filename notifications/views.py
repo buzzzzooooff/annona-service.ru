@@ -1,4 +1,7 @@
 
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
 from django.utils import timezone
 
 from rest_framework import generics, status
@@ -10,24 +13,32 @@ from .models import Notification
 from .serializers import NotificationSerializer
 
 
+def visible_notifications(user):
+    notifications = Notification.objects.filter(user=user)
+    if user.role != 'employee':
+        return notifications
+    profile = getattr(user, 'employee_profile', None)
+    zone = ZoneInfo(profile.office.timezone) if profile else timezone.get_default_timezone()
+    day = timezone.localdate(timezone=zone)
+    return notifications.filter(
+        created_at__gte=datetime.combine(day, time.min, tzinfo=zone),
+        created_at__lt=datetime.combine(day + timedelta(days=1), time.min, tzinfo=zone),
+    )
+
+
 class NotificationListView(generics.ListAPIView):
     serializer_class = NotificationSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Notification.objects.filter(
-            user=self.request.user
-        ).select_related('delivery').order_by('-created_at')
+        return visible_notifications(self.request.user).select_related('delivery')
 
 
 class UnreadNotificationCountView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        count = Notification.objects.filter(
-            user=request.user,
-            read_at__isnull=True,
-        ).count()
+        count = visible_notifications(request.user).filter(read_at__isnull=True).count()
 
         return Response({'unread_count': count})
 
@@ -37,9 +48,8 @@ class MarkNotificationReadView(APIView):
 
     def post(self, request, pk):
         notification = generics.get_object_or_404(
-            Notification,
+            visible_notifications(request.user),
             pk=pk,
-            user=request.user,
         )
 
         if notification.read_at is None:
@@ -56,8 +66,7 @@ class MarkAllNotificationsReadView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        updated_count = Notification.objects.filter(
-            user=request.user,
+        updated_count = visible_notifications(request.user).filter(
             read_at__isnull=True,
         ).update(read_at=timezone.now())
 

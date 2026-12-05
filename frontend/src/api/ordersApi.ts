@@ -46,3 +46,8 @@ export async function changeOrderStatus(
 export async function cancelOrder(id: number): Promise<void> {
   await api.delete(`/orders/${id}/`);
 }
+
+export async function updateOrderComment(id: number, comment: string): Promise<Order> {
+  const response = await api.patch<Order>(`/orders/${id}/`, { comment });
+  return response.data;
+}

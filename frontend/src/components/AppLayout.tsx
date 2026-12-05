@@ -1,18 +1,21 @@
+import { useOfficeScope } from '../officeScope';
+import EmployeeDashboard from '../pages/EmployeeDashboard';
+import AdminOverview from '../pages/AdminOverview';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 
 import {
+  Navigate,
   NavLink,
   Outlet,
   useLocation,
-  useNavigate,
 } from 'react-router-dom';
 
 import {
   UtensilsCrossed,
-  LayoutDashboard,
+  House,
   ClipboardList,
-  History,
+  FileText,
   Bell,
   MessageSquare,
   Users,
@@ -41,33 +44,37 @@ import type { UserRole } from '../types';
 
 const navigation: Record<
   UserRole,
-  { label: string; path: string; icon: typeof LayoutDashboard }[]
+  { label: string; path: string; icon: typeof House }[]
 > = {
   employee: [
-    { label: 'Главная', path: '/dashboard', icon: LayoutDashboard },
-    { label: 'Меню', path: '/menu', icon: UtensilsCrossed },
+    { label: 'Главная', path: '/dashboard', icon: House },
+    { label: 'Оформить заказ', path: '/menu', icon: UtensilsCrossed },
     { label: 'Мои заказы', path: '/orders', icon: ClipboardList },
-    { label: 'История заказов', path: '/history', icon: History },
     { label: 'Уведомления', path: '/notifications', icon: Bell },
     { label: 'Обратная связь', path: '/feedback', icon: MessageSquare },
   ],
 
   operator: [
-    { label: 'Главная', path: '/dashboard', icon: LayoutDashboard },
+    { label: 'Главная', path: '/dashboard', icon: House },
     { label: 'Заказы', path: '/operator/orders', icon: ClipboardList },
     { label: 'Комплектация', path: '/operator/packing', icon: Package },
     { label: 'Доставка', path: '/operator/deliveries', icon: Truck },
-    { label: 'Меню', path: '/operator/menu', icon: UtensilsCrossed },
+    { label: 'Окна заказа', path: '/operator/schedule', icon: CalendarDays },
     { label: 'Обратная связь', path: '/feedback', icon: MessageSquare },
   ],
 
+  manager: [
+    { label: 'Календарь меню', path: '/manager/menu', icon: House },
+    { label: 'Сводка по порциям', path: '/manager/portions', icon: ClipboardList },
+  ],
+
   superadmin: [
-    { label: 'Главная', path: '/dashboard', icon: LayoutDashboard },
+    { label: 'Главная', path: '/dashboard', icon: House },
     { label: 'Организации', path: '/organizations', icon: Building2 },
     { label: 'Офисы', path: '/offices', icon: Store },
     { label: 'Кухни', path: '/kitchens', icon: CookingPot },
     { label: 'Сотрудники', path: '/employees', icon: Users },
-    { label: 'Операторы', path: '/operators', icon: UserCog },
+    { label: 'Команда кухни', path: '/operators', icon: UserCog },
     { label: 'Заказы', path: '/orders', icon: ClipboardList },
     { label: 'Каталог', path: '/catalog', icon: Package },
     {
@@ -75,6 +82,8 @@ const navigation: Record<
       path: '/reports',
       icon: ChartNoAxesCombined,
     },
+    { label: 'Обращения', path: '/feedback', icon: MessageSquare },
+    { label: 'Контроль', path: '/control', icon: ClipboardList },
     { label: 'Настройки', path: '/settings', icon: Settings },
   ],
 };
@@ -82,12 +91,13 @@ const navigation: Record<
 const roleNames: Record<UserRole, string> = {
   employee: 'Сотрудник',
   operator: 'Оператор кухни',
+  manager: 'Заведующий офисом',
   superadmin: 'Главный администратор',
 };
 
 export default function AppLayout() {
+  const { officeId, setOfficeId, offices } = useOfficeScope();
   const { user, logout } = useAuth();
-  const navigate = useNavigate();
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
@@ -109,6 +119,8 @@ export default function AppLayout() {
       }
     };
 
+    const updateUnread = (event: Event) => setUnreadCount((event as CustomEvent<number>).detail);
+    window.addEventListener('annona-unread', updateUnread);
     void loadUnreadCount();
     const intervalId = window.setInterval(() => {
       void loadUnreadCount();
@@ -116,6 +128,7 @@ export default function AppLayout() {
 
     return () => {
       mounted = false;
+      window.removeEventListener('annona-unread', updateUnread);
       window.clearInterval(intervalId);
     };
   }, [user?.role]);
@@ -128,26 +141,32 @@ export default function AppLayout() {
     [user.first_name, user.last_name].filter(Boolean).join(' ') ||
     user.username;
 
-  async function handleLogout() {
-    await logout();
-    navigate('/login', { replace: true });
-  }
+  const officeSelector = (user.role === 'operator' || user.role === 'superadmin') && (
+    <label className="sidebar-office-scope">Офис
+      <select aria-label="Офис рабочего пространства" value={officeId} onChange={(event) => setOfficeId(event.target.value)}>
+        <option value="">Все офисы</option>
+        {offices.map((office) => <option value={office.id} key={office.id}>{office.name}{office.organization_name ? ` · ${office.organization_name}` : ''}</option>)}
+      </select>
+    </label>
+  );
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <div className="sidebar-brand">
           <div className="sidebar-logo">
-            <UtensilsCrossed size={23} />
+            <img src={`${import.meta.env.BASE_URL}annona.svg`} alt="" />
           </div>
 
           <div>
-            <strong>FoodOffice</strong>
+            <strong>Аннона Сервис</strong>
             <span>Корпоративное питание</span>
           </div>
         </div>
 
         <div className="sidebar-section-label">МЕНЮ</div>
+
+        {officeSelector}
 
         <nav className="sidebar-nav">
           {links.map(({ label, path, icon: Icon }) => (
@@ -158,26 +177,13 @@ export default function AppLayout() {
                 `nav-link ${isActive ? 'active' : ''}`
               }
               end={path === '/dashboard'}
+              aria-label={label}
+              title={label}
             >
               <Icon size={19} />
-              <span>{label}</span>
+              <span className="nav-label">{label}</span>
               {path === '/notifications' && unreadCount > 0 && (
-                <span
-                  aria-label={`Непрочитанных уведомлений: ${unreadCount}`}
-                  style={{
-                    marginLeft: 'auto',
-                    minWidth: 20,
-                    height: 20,
-                    padding: '0 6px',
-                    borderRadius: 999,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    background: '#c94b43',
-                    color: '#fff',
-                    fontSize: 12,
-                    fontWeight: 700,
-                  }}
+                <span className="nav-notification-count" aria-label={`Непрочитанных уведомлений: ${unreadCount}`}
                 >
                   {unreadCount > 99 ? '99+' : unreadCount}
                 </span>
@@ -188,6 +194,7 @@ export default function AppLayout() {
 
         {user.role === 'operator' && user.kitchen_name && (
           <div
+            className="sidebar-kitchen"
             style={{
               margin: '12px 16px',
               padding: '12px',
@@ -216,9 +223,15 @@ export default function AppLayout() {
             </div>
           </div>
 
-          <button className="logout-button" onClick={handleLogout}>
+          {user.role !== 'superadmin' && <a className="sidebar-policy-link" href="/privacy-policy/" target="_blank" rel="noopener noreferrer"
+            aria-label="Политика обработки персональных данных" title="Политика обработки персональных данных">
+            <FileText size={17} aria-hidden="true" />
+            <span>Политика обработки данных</span>
+          </a>}
+
+          <button className="logout-button" type="button" onClick={() => void logout()} aria-label="Выйти" title="Выйти">
             <LogOut size={18} />
-            Выйти
+            <span>Выйти</span>
           </button>
         </div>
       </aside>
@@ -230,7 +243,8 @@ export default function AppLayout() {
             <span>Сервис корпоративного питания</span>
           </div>
 
-          <div className="topbar-user">{fullName}</div>
+          <div className="topbar-office">{officeSelector}</div>
+          <div className="topbar-user" title={user.username}>Логин <strong>{user.username}</strong></div>
         </header>
 
         <div className="page-content">
@@ -243,6 +257,7 @@ export default function AppLayout() {
 
 
 function OperatorDashboard({ kitchenName }: { kitchenName?: string | null }) {
+  const { officeId } = useOfficeScope();
   const [orders, setOrders] = useState<Order[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [loading, setLoading] = useState(true);
@@ -263,8 +278,8 @@ function OperatorDashboard({ kitchenName }: { kitchenName?: string | null }) {
         ].join('-');
 
         const [ordersData, deliveriesData] = await Promise.all([
-          getOrders({ date: today }),
-          getDeliveries({ date: today }),
+          getOrders({ date: today, office_id: officeId }),
+          getDeliveries({ date: today, office: officeId }),
         ]);
 
         if (!mounted) return;
@@ -292,7 +307,7 @@ function OperatorDashboard({ kitchenName }: { kitchenName?: string | null }) {
       mounted = false;
       window.clearInterval(intervalId);
     };
-  }, [refreshKey]);
+  }, [refreshKey, officeId]);
 
   const readyOrders = orders.filter((order) => order.status === 'ready').length;
   const activeOrders = orders.filter((order) =>
@@ -362,16 +377,16 @@ function OperatorDashboard({ kitchenName }: { kitchenName?: string | null }) {
       icon: Truck,
     },
     {
-      title: 'Меню кухни',
-      description: 'Управлять блюдами и доступностью позиций',
-      path: '/operator/menu',
-      icon: UtensilsCrossed,
+      title: 'Окна заказа',
+      description: 'Настроить время приёма заказов и доставки по офисам',
+      path: '/operator/schedule',
+      icon: CalendarDays,
     },
   ];
 
   const panelStyle = {
     background: 'var(--card, #ffffff)',
-    border: '1px solid var(--border, #e7e9e7)',
+    border: '1px solid var(--border, #dce5f1)',
     borderRadius: 16,
     padding: 20,
     minWidth: 0,
@@ -380,7 +395,7 @@ function OperatorDashboard({ kitchenName }: { kitchenName?: string | null }) {
   return (
     <section>
       <div className="welcome-block">
-        <span className="eyebrow">FOODOFFICE · РАБОЧИЙ ДЕНЬ</span>
+        <span className="eyebrow">АННОНА СЕРВИС · РАБОЧИЙ ДЕНЬ</span>
         <h1>Панель оператора кухни</h1>
         <p>Оперативная информация по заказам и доставкам на сегодня.</p>
 
@@ -396,7 +411,7 @@ function OperatorDashboard({ kitchenName }: { kitchenName?: string | null }) {
           {kitchenName && (
             <span style={{ fontWeight: 600 }}>{kitchenName}</span>
           )}
-          <span style={{ color: 'var(--text-muted, #778078)', fontSize: 13 }}>
+          <span style={{ color: 'var(--text-muted, #52657e)', fontSize: 13 }}>
             <CalendarDays size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
             {todayLabel}
           </span>
@@ -415,7 +430,7 @@ function OperatorDashboard({ kitchenName }: { kitchenName?: string | null }) {
       >
         <div>
           <h2 style={{ margin: 0, fontSize: 19 }}>Сводка за день</h2>
-          <span style={{ color: 'var(--text-muted, #778078)', fontSize: 12 }}>
+          <span style={{ color: 'var(--text-muted, #52657e)', fontSize: 12 }}>
             {updatedAt
               ? `Обновлено в ${updatedAt.toLocaleTimeString('ru-RU', {
                   hour: '2-digit',
@@ -436,7 +451,7 @@ function OperatorDashboard({ kitchenName }: { kitchenName?: string | null }) {
             display: 'inline-flex',
             alignItems: 'center',
             gap: 8,
-            border: '1px solid var(--border, #dfe3df)',
+            border: '1px solid var(--border, #dce5f1)',
             borderRadius: 10,
             padding: '9px 13px',
             background: 'var(--card, #fff)',
@@ -480,7 +495,7 @@ function OperatorDashboard({ kitchenName }: { kitchenName?: string | null }) {
                 gap: 10,
               }}
             >
-              <span style={{ color: 'var(--text-muted, #778078)', fontSize: 13 }}>
+              <span style={{ color: 'var(--text-muted, #52657e)', fontSize: 13 }}>
                 {label}
               </span>
               <Icon size={19} style={{ opacity: 0.65, flexShrink: 0 }} />
@@ -496,7 +511,7 @@ function OperatorDashboard({ kitchenName }: { kitchenName?: string | null }) {
             >
               {loading && !updatedAt ? '—' : value}
             </div>
-            <div style={{ color: 'var(--text-muted, #778078)', fontSize: 12 }}>
+            <div style={{ color: 'var(--text-muted, #52657e)', fontSize: 12 }}>
               {description}
             </div>
           </div>
@@ -505,7 +520,7 @@ function OperatorDashboard({ kitchenName }: { kitchenName?: string | null }) {
 
       <div style={{ marginTop: 30, marginBottom: 14 }}>
         <h2 style={{ margin: 0, fontSize: 19 }}>Рабочие разделы</h2>
-        <p style={{ color: 'var(--text-muted, #778078)', margin: '6px 0 0', fontSize: 13 }}>
+        <p style={{ color: 'var(--text-muted, #52657e)', margin: '6px 0 0', fontSize: 13 }}>
           Быстрый переход к основным задачам кухни
         </p>
       </div>
@@ -530,157 +545,15 @@ export function DashboardPage() {
 
   if (!user) return null;
 
+  if (user.role === 'superadmin') return <AdminOverview />;
+
+  if (user.role === 'manager') return <Navigate to="/manager/menu" replace />;
+
   if (user.role === 'operator') {
     return <OperatorDashboard kitchenName={user.kitchen_name} />;
   }
 
-  const roleTitles: Record<UserRole, string> = {
-    employee: 'Ваше питание начинается здесь',
-    operator: 'Панель оператора кухни',
-    superadmin: 'Панель управления системой',
-  };
-
-  const descriptions: Record<UserRole, string> = {
-    employee:
-      'Выбирайте блюда, оформляйте заказы и следите за их статусом.',
-    operator:
-      'Работайте с заказами, меню и доставками вашей кухни.',
-    superadmin:
-      'Управляйте организациями, пользователями и работой сервиса.',
-  };
-
-  const cards: Record<
-    UserRole,
-    {
-      title: string;
-      description: string;
-      path: string;
-      icon: typeof LayoutDashboard;
-    }[]
-  > = {
-    employee: [
-      {
-        title: 'Меню',
-        description: 'Посмотрите доступные блюда и оформите заказ.',
-        path: '/menu',
-        icon: UtensilsCrossed,
-      },
-      {
-        title: 'Мои заказы',
-        description: 'Проверьте состав и текущий статус заказа.',
-        path: '/orders',
-        icon: ClipboardList,
-      },
-      {
-        title: 'История заказов',
-        description: 'Посмотрите свои заказы за прошедшие дни.',
-        path: '/history',
-        icon: History,
-      },
-      {
-        title: 'Обратная связь',
-        description: 'Задайте вопрос или отправьте предложение.',
-        path: '/feedback',
-        icon: MessageSquare,
-      },
-    ],
-
-    operator: [
-      {
-        title: 'Заказы',
-        description: 'Просмотр и обработка заказов.',
-        path: '/operator/orders',
-        icon: ClipboardList,
-      },
-      {
-        title: 'Комплектация',
-        description: 'Подготовка заказов к отправке.',
-        path: '/operator/packing',
-        icon: Package,
-      },
-      {
-        title: 'Доставка',
-        description: 'Работа с доставками в офисы.',
-        path: '/operator/deliveries',
-        icon: Truck,
-      },
-      {
-        title: 'Меню',
-        description: 'Управление меню кухни.',
-        path: '/operator/menu',
-        icon: UtensilsCrossed,
-      },
-      {
-        title: 'Обратная связь',
-        description: 'Просмотр обращений сотрудников.',
-        path: '/feedback',
-        icon: MessageSquare,
-      },
-    ],
-
-    superadmin: [
-      {
-        title: 'Организации',
-        description: 'Управление организациями сервиса.',
-        path: '/organizations',
-        icon: Building2,
-      },
-      {
-        title: 'Сотрудники',
-        description: 'Управление учётными записями сотрудников.',
-        path: '/employees',
-        icon: Users,
-      },
-      {
-        title: 'Заказы',
-        description: 'Просмотр заказов сервиса.',
-        path: '/orders',
-        icon: ClipboardList,
-      },
-      {
-        title: 'Отчёты',
-        description: 'Финансовая и операционная отчётность.',
-        path: '/reports',
-        icon: ChartNoAxesCombined,
-      },
-      {
-        title: 'Настройки',
-        description: 'Настройки приложения.',
-        path: '/settings',
-        icon: Settings,
-      },
-    ],
-  };
-
-  return (
-    <section>
-      <div className="welcome-block">
-        <span className="eyebrow">FOODOFFICE</span>
-
-        <h1>{roleTitles[user.role]}</h1>
-
-        <p>{descriptions[user.role]}</p>
-      </div>
-
-      <div className="dashboard-grid">
-        {cards[user.role].map(({ title, description, path, icon: Icon }) => (
-          <NavLink
-            to={path}
-            key={path}
-            className="dashboard-card"
-          >
-            <div className="dashboard-card-icon">
-              <Icon size={22} />
-            </div>
-
-            <h3>{title}</h3>
-
-            <p>{description}</p>
-          </NavLink>
-        ))}
-      </div>
-    </section>
-  );
+  return <EmployeeDashboard />;
 }
 
 export function SectionPage() {
@@ -702,7 +575,7 @@ export function SectionPage() {
   return (
     <section>
       <div className="welcome-block">
-        <span className="eyebrow">FOODOFFICE</span>
+        <span className="eyebrow">АННОНА СЕРВИС</span>
 
         <h1>{title}</h1>
 

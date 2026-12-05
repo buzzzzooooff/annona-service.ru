@@ -11,7 +11,7 @@
 
 .feedback-header p {
   margin: 0;
-  color: #737b72;
+  color: var(--ink-muted);
 }
 
 .feedback-layout {
@@ -24,7 +24,7 @@
 .feedback-form,
 .feedback-card {
   padding: 20px;
-  border: 1px solid #e6eae4;
+  border: 1px solid var(--border-cool);
   border-radius: 14px;
   background: white;
 }
@@ -55,7 +55,7 @@
 .feedback-reply textarea {
   width: 100%;
   padding: 11px;
-  border: 1px solid #dfe5dd;
+  border: 1px solid var(--border-cool);
   border-radius: 9px;
   background: white;
   font: inherit;
@@ -64,7 +64,7 @@
 
 .feedback-form textarea,
 .feedback-reply textarea {
-  resize: vertical;
+  resize: none;
 }
 
 .feedback-form button,
@@ -72,7 +72,7 @@
   padding: 11px 15px;
   border: 0;
   border-radius: 9px;
-  background: #315c43;
+  background: var(--accent);
   color: white;
   font-weight: 600;
 }
@@ -101,14 +101,14 @@
 }
 
 .feedback-history-heading span {
-  color: #7a8278;
+  color: #61738c;
   font-size: 13px;
 }
 
 .feedback-history-heading button {
   width: 36px;
   height: 36px;
-  border: 1px solid #dfe5dd;
+  border: 1px solid var(--border-cool);
   border-radius: 9px;
   background: white;
   font-size: 18px;
@@ -131,8 +131,8 @@
 .feedback-status {
   padding: 6px 10px;
   border-radius: 20px;
-  background: #edf1eb;
-  color: #52634f;
+  background: var(--surface-cool);
+  color: var(--ink-muted);
   font-size: 12px;
   font-weight: 600;
 }
@@ -154,7 +154,7 @@
 
 .feedback-status.resolved {
   background: #e7f3e8;
-  color: #315c43;
+  color: var(--accent);
 }
 
 .feedback-status.closed {
@@ -168,7 +168,7 @@
 }
 
 .feedback-message {
-  color: #5f685e;
+  color: var(--ink-muted);
   font-size: 14px;
   line-height: 1.55;
   white-space: pre-wrap;
@@ -179,14 +179,14 @@
   justify-content: space-between;
   gap: 10px;
   margin-top: 15px;
-  color: #858d83;
+  color: #61738c;
   font-size: 12px;
 }
 
 .feedback-comments {
   margin-top: 18px;
   padding-top: 15px;
-  border-top: 1px solid #edf0eb;
+  border-top: 1px solid #e9eff7;
 }
 
 .feedback-comments h4 {
@@ -197,7 +197,7 @@
   margin-bottom: 12px;
   padding: 12px;
   border-radius: 10px;
-  background: #f6f8f5;
+  background: var(--surface-cool);
 }
 
 .feedback-comment > div {
@@ -208,7 +208,7 @@
 }
 
 .feedback-comment span {
-  color: #858d83;
+  color: #61738c;
 }
 
 .feedback-comment p {
@@ -232,21 +232,21 @@
 
 .feedback-assigned {
   margin-top: 12px;
-  color: #737b72;
+  color: var(--ink-muted);
   font-size: 12px;
 }
 
 .feedback-empty {
   padding: 30px 20px;
-  border: 1px solid #e6eae4;
+  border: 1px solid var(--border-cool);
   border-radius: 14px;
   background: white;
-  color: #737b72;
+  color: var(--ink-muted);
   text-align: center;
 }
 
 .feedback-empty strong {
-  color: #20251f;
+  color: var(--ink);
 }
 
 .feedback-empty p {
@@ -264,8 +264,8 @@
 }
 
 .feedback-alert.success {
-  background: #edf6ee;
-  color: #315c43;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 @media (max-width: 900px) {

@@ -28,7 +28,7 @@ class EmployeeProfile(models.Model):
     employee_number = models.CharField(
         max_length=50,
         blank=True,
-        verbose_name='Табельный номер'
+        verbose_name='Номер карты клиента'
     )
 
     phone = models.CharField(
@@ -40,6 +40,13 @@ class EmployeeProfile(models.Model):
     class Meta:
         verbose_name = 'Профиль сотрудника'
         verbose_name_plural = 'Профили сотрудников'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['employee_number'],
+                condition=~models.Q(employee_number=''),
+                name='unique_employee_client_card',
+            ),
+        ]
 
     def clean(self):
         super().clean()
@@ -77,6 +84,11 @@ class KitchenOperatorProfile(models.Model):
         verbose_name='Кухня'
     )
 
+    office = models.ForeignKey(
+        'organizations.Office', on_delete=models.PROTECT,
+        null=True, blank=True, related_name='kitchen_managers',
+    )
+
     phone = models.CharField(
         max_length=30,
         blank=True,
@@ -90,9 +102,9 @@ class KitchenOperatorProfile(models.Model):
     def clean(self):
         super().clean()
 
-        if self.user_id and self.user.role != 'operator':
+        if self.user_id and self.user.role not in ('operator', 'manager'):
             raise ValidationError({
-                'user': 'Для профиля оператора нужна роль «Оператор кухни».'
+                'user': 'Для профиля кухни нужна роль оператора или заведующего.'
             })
 
     def __str__(self):

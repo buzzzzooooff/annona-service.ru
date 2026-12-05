@@ -1,9 +1,9 @@
 from rest_framework.permissions import BasePermission
 
 
-class IsSuperadminOrReadOnly(BasePermission):
+class CanManageOfficeSchedules(BasePermission):
     """
-    Изменять расписания может супер администратор.
+    Расписания меняет главный администратор.
     Остальные пользователи могут только просматривать доступные им расписания.
     """
 

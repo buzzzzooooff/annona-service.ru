@@ -195,3 +195,24 @@ class NotificationModelTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['updated_count'], 0)
+
+    def test_previous_office_day_is_hidden_at_local_midnight(self):
+        from datetime import datetime, timezone as utc
+        from unittest.mock import patch
+        from employees.models import EmployeeProfile
+
+        self.office.timezone = 'Europe/Moscow'
+        self.office.save(update_fields=['timezone'])
+        EmployeeProfile.objects.create(user=self.user, office=self.office, organization=self.organization)
+        old = self.create_notification()
+        now = datetime(2026, 12, 4, 21, 2, tzinfo=utc.utc)
+        Notification.objects.filter(pk=old.pk).update(created_at=now.replace(minute=59, hour=20))
+        today = Notification.objects.create(user=self.user, notification_type=Notification.Type.ORDER_ACCEPTED,
+                                            title='Заказ принят', message='Сегодня')
+        Notification.objects.filter(pk=today.pk).update(created_at=now.replace(minute=1))
+        self.client.force_authenticate(user=self.user)
+        with patch('notifications.views.timezone.now', return_value=now):
+            self.assertEqual([row['id'] for row in self.client.get('/api/notifications/').data], [today.pk])
+            self.assertEqual(self.client.get('/api/notifications/unread-count/').data['unread_count'], 1)
+            self.assertEqual(self.client.post('/api/notifications/mark-all-read/').data['updated_count'], 1)
+        self.assertIsNone(Notification.objects.get(pk=old.pk).read_at)

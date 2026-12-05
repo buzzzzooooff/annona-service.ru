@@ -79,3 +79,25 @@
 .kitchen-history-empty,.kitchen-empty{padding:22px;text-align:center;color:#8491a3;font-size:13px;line-height:1.6}
 @media(max-width:760px){.kitchen-info-strip,.kitchen-stats{grid-template-columns:1fr 1fr}.kitchen-product-grid{grid-template-columns:1fr}.kitchen-stock-actions{grid-template-columns:1fr}.kitchen-page-header{align-items:flex-start}.kitchen-page-header h1{font-size:25px}.kitchen-panel{padding:16px}.kitchen-filter-panel{align-items:flex-start;flex-direction:column}.kitchen-stock-numbers strong{font-size:18px}}
 @media(max-width:430px){.kitchen-info-strip,.kitchen-stats{grid-template-columns:1fr 1fr}.kitchen-stock-title{flex-direction:column;gap:5px}.kitchen-inline-form input{max-width:none;min-width:0}.kitchen-inline-form{flex-wrap:wrap}.kitchen-inline-form button{width:100%}}
+
+.packing-orders {
+  list-style: none;
+  padding: 0;
+}
+
+.packing-orders li {
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--border-cool);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.packing-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
+.packing-toolbar h2 { margin: 0; }
+.packing-toolbar .primary-button { width: auto; }
+.packing-checklist { display: grid; gap: 6px; max-width: 480px; margin-bottom: 12px; }
+.packing-checklist-row { display: grid; grid-template-columns: auto minmax(0, 1fr) max-content; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border-cool); border-radius: 8px; cursor: pointer; }
+.packing-checklist-row small { display: block; margin-top: 3px; color: var(--ink-muted); }
+.packing-checklist-row:has(:checked) { background: #e6f4eb; }

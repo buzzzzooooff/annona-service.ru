@@ -12,6 +12,8 @@ export interface MenuItem {
   price: string | number;
   stock_quantity: number | null;
   is_available: boolean;
+  is_halal: boolean;
+  energy_kcal: number | null;
 }
 
 export interface Menu {
@@ -20,8 +22,18 @@ export interface Menu {
   date: string;
   title: string | null;
   is_published: boolean;
+  checkout_revision: string;
+  budget: { amount: number | string; remaining: number | string } | null;
   created_at: string;
   items: MenuItem[];
+  schedule: {
+    state: 'open' | 'upcoming' | 'closed' | 'unconfigured';
+    timezone: string;
+    server_now?: string;
+    opens_at?: string | null;
+    closes_at?: string | null;
+    delivery_at?: string | null;
+  } | null;
 }
 
 export interface CreateOrderItem {
@@ -43,11 +55,13 @@ export async function getEmployeeMenus(): Promise<Menu[]> {
 
 export async function createEmployeeOrder(
   menuId: number,
+  revision: string,
   items: CreateOrderItem[],
   comment: string,
 ): Promise<CreatedOrder> {
   const response = await api.post<CreatedOrder>('/orders/', {
     menu_id: menuId,
+    checkout_revision: revision,
     items,
     comment,
   });

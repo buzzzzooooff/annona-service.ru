@@ -5,6 +5,7 @@ from .models import Delivery, DeliveryPackage, DeliveryStatusHistory
 
 
 class DeliveryPackageSerializer(serializers.ModelSerializer):
+    order_status = serializers.CharField(source='order.status', read_only=True)
     order_number = serializers.IntegerField(source='order_id', read_only=True)
     employee_name = serializers.SerializerMethodField()
 
@@ -14,6 +15,7 @@ class DeliveryPackageSerializer(serializers.ModelSerializer):
             'id',
             'order',
             'order_number',
+            'order_status',
             'employee_name',
             'package_number',
             'is_active',
@@ -40,6 +42,9 @@ class DeliveryStatusHistorySerializer(serializers.ModelSerializer):
 
 
 class DeliverySerializer(serializers.ModelSerializer):
+    reference = serializers.CharField(read_only=True)
+    office_name = serializers.CharField(source='office.name', read_only=True)
+    office_timezone = serializers.CharField(source='office.timezone', read_only=True)
     packages = DeliveryPackageSerializer(many=True, read_only=True)
     status_history = DeliveryStatusHistorySerializer(many=True, read_only=True)
 
@@ -50,6 +55,9 @@ class DeliverySerializer(serializers.ModelSerializer):
             'kitchen',
             'organization',
             'office',
+            'office_timezone',
+            'office_name',
+            'reference',
             'delivery_date',
             'planned_arrival',
             'actual_departure',

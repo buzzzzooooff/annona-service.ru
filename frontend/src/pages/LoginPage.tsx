@@ -1,11 +1,11 @@
 
 import { useState, type FormEvent } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
-import { UtensilsCrossed, Eye, EyeOff } from 'lucide-react';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../auth';
-import axios from 'axios';
+import { getApiErrorMessage } from '../api';
 
-export default function LoginPage() {
+export default function LoginPage({ employee = false }: { employee?: boolean }) {
   const { user, loading, login } = useAuth();
   const navigate = useNavigate();
 
@@ -34,18 +34,12 @@ export default function LoginPage() {
     setSubmitting(true);
 
     try {
-      await login(username.trim(), password);
+      await login(username.trim(), password, employee);
       navigate('/dashboard', { replace: true });
-    } catch (err) {
-      if (axios.isAxiosError(err)) {
-        setError(
-          err.response?.data?.detail ||
-          err.response?.data?.non_field_errors?.[0] ||
-          'Не удалось войти. Проверьте логин и пароль.',
-        );
-      } else {
-        setError('Произошла ошибка. Попробуйте ещё раз.');
-      }
+    } catch (error) {
+      setError(getApiErrorMessage(error, employee
+        ? 'Не удалось войти. Проверьте номер карты и пароль.'
+        : 'Не удалось войти. Проверьте логин и пароль.'));
     } finally {
       setSubmitting(false);
     }
@@ -55,25 +49,28 @@ export default function LoginPage() {
     <main className="login-page">
       <section className="login-card">
         <div className="brand-mark">
-          <UtensilsCrossed size={30} />
+          <img src={`${import.meta.env.BASE_URL}annona.svg`} alt="" />
         </div>
 
         <div className="login-heading">
-          <h1>Добро пожаловать!</h1>
-          <p>Войдите в корпоративный сервис питания</p>
+          <h1>Вход в «Аннона Сервис»</h1>
+          <p>{employee
+            ? 'Введите номер карты клиента и пароль. Для первого входа используйте временный пароль.'
+            : 'Введите логин и пароль.'}</p>
         </div>
 
         <form onSubmit={handleSubmit} className="login-form">
-          <label htmlFor="username">Логин</label>
-          <input
-            id="username"
-            type="text"
-            autoComplete="username"
-            placeholder="Введите логин"
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-            required
-          />
+            <>
+              <label htmlFor="username">{employee ? 'Номер карты клиента' : 'Логин'}</label>
+              <input
+                id="username"
+                type="text"
+                autoComplete="username"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                required
+              />
+            </>
 
           <label htmlFor="password">Пароль</label>
           <div className="password-field">
@@ -96,19 +93,29 @@ export default function LoginPage() {
             </button>
           </div>
 
-          {error && <div className="form-error">{error}</div>}
+          {error && <div className="form-error" role="alert">{error}</div>}
 
           <button
             className="primary-button login-submit"
             type="submit"
             disabled={submitting}
           >
-            {submitting ? 'Выполняется вход...' : 'Войти'}
+            {submitting ? 'Проверяем данные…' : employee ? 'Продолжить' : 'Войти'}
           </button>
         </form>
 
+        <nav className="login-links" aria-label="Варианты входа">
+          {!employee && <Link to="/employee/forgot-password">Забыли пароль?</Link>}
+          <Link to={employee ? '/login' : '/employee/login'}>
+            {employee ? 'Войти по логину' : 'Войти по номеру карты'}
+          </Link>
+        </nav>
+
         <p className="login-footer">
-          Корпоративная система заказа питания
+          Аннона Сервис<br />
+          <a className="privacy-link" href="/privacy-policy/" target="_blank" rel="noopener noreferrer">
+            Политика обработки персональных данных
+          </a>
         </p>
       </section>
     </main>

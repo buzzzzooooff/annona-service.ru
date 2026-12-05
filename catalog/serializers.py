@@ -26,6 +26,8 @@ class ProductSerializer(serializers.ModelSerializer):
             'category',
             'category_name',
             'weight_grams',
+            'energy_kcal',
+            'is_halal',
             'ingredients',
             'allergens',
             'photo',

@@ -253,3 +253,70 @@
     flex-direction: column;
   }
 }
+.admin-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 1rem;
+}
+
+.admin-overview-grid a {
+  display: grid;
+  gap: 0.4rem;
+  padding: 1.15rem;
+  border: 1px solid var(--border-cool);
+  border-radius: 0.85rem;
+  background: var(--surface-cool);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.admin-overview-grid a:hover,
+.admin-overview-grid a:focus-visible {
+  border-color: var(--accent);
+}
+
+.admin-overview-grid strong { font-size: 1.85rem; }
+.admin-overview-grid small { overflow-wrap: anywhere; }
+
+.planning-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.planning-table th,
+.planning-table td {
+  padding: 0.65rem;
+  border-bottom: 1px solid var(--border-cool);
+  text-align: left;
+}
+
+.settings-form.control-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+.control-filters label, .control-period { min-width: 0; }
+.control-period {
+  display: grid;
+  grid-column: span 2;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.control-period legend { padding: 0; margin-bottom: 5px; font-size: 13px; font-weight: 650; color: var(--ink-muted); }
+.control-filters .control-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.control-filters .orders-reset-button { color: var(--accent); background: white; border: 1px solid var(--border-cool); }
+.control-event { min-width: 0; overflow-wrap: anywhere; }
+.control-event dl { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 0; font-size: 12px; }
+.control-event dl:empty { display: none; }
+.control-event dl > div { display: flex; flex-wrap: wrap; gap: 4px; }
+.control-event dt { color: var(--ink-muted); }
+.control-event dd { margin: 0; }
+@media (max-width: 650px) {
+  .admin-control-page { padding: 0; }
+  .admin-control-page .settings-header { margin-bottom: 12px; }
+  .admin-control-page .settings-section { padding: 10px; }
+  .settings-form.control-filters { padding: 12px; }
+  .control-period { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(min(100%, 105px), 1fr)); }
+}
+
+.control-pagination { justify-content: center; align-items: center; margin: 12px 0; }
+.control-pagination button:disabled { background: #e8edf5; color: #647289; cursor: default; }

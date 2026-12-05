@@ -18,12 +18,12 @@
 
 .history-header p {
   margin: 0;
-  color: #737b72;
+  color: var(--ink-muted);
 }
 
 .history-refresh {
   padding: 11px 16px;
-  border: 1px solid #dfe5dd;
+  border: 1px solid var(--border-cool);
   border-radius: 10px;
   background: white;
 }
@@ -39,14 +39,14 @@
   flex-direction: column;
   gap: 8px;
   padding: 18px;
-  border: 1px solid #e6eae4;
+  border: 1px solid var(--border-cool);
   border-radius: 13px;
   background: white;
 }
 
 .history-summary span,
 .history-order-info span {
-  color: #7a8278;
+  color: #61738c;
   font-size: 13px;
 }
 
@@ -62,7 +62,7 @@
 
 .history-order {
   padding: 20px;
-  border: 1px solid #e6eae4;
+  border: 1px solid var(--border-cool);
   border-radius: 14px;
   background: white;
 }
@@ -73,11 +73,11 @@
   align-items: center;
   gap: 12px;
   padding-bottom: 16px;
-  border-bottom: 1px solid #edf0eb;
+  border-bottom: 1px solid #e9eff7;
 }
 
 .history-order-number {
-  color: #7a8278;
+  color: #61738c;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -91,14 +91,14 @@
 .history-status {
   padding: 7px 11px;
   border-radius: 20px;
-  background: #edf1eb;
+  background: var(--surface-cool);
   font-size: 12px;
   font-weight: 600;
 }
 
 .status-arrived {
   background: #e7f3e8;
-  color: #315c43;
+  color: var(--accent);
 }
 
 .status-cancelled {
@@ -133,7 +133,7 @@
   flex-direction: column;
   gap: 9px;
   padding-top: 13px;
-  border-top: 1px solid #edf0eb;
+  border-top: 1px solid #e9eff7;
 }
 
 .history-order-items > div {
@@ -145,10 +145,10 @@
 
 .history-empty {
   padding: 40px 20px;
-  border: 1px solid #e6eae4;
+  border: 1px solid var(--border-cool);
   border-radius: 14px;
   background: white;
-  color: #737b72;
+  color: var(--ink-muted);
   text-align: center;
 }
 
@@ -160,7 +160,7 @@
 
 .history-empty strong {
   display: block;
-  color: #20251f;
+  color: var(--ink);
 }
 
 .history-error {

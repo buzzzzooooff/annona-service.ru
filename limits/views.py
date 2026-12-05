@@ -1,7 +1,6 @@
 
 from rest_framework import viewsets
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.exceptions import PermissionDenied
 
 from accounts.models import User
 
@@ -25,16 +24,16 @@ class DailyLimitViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = DailyLimit.objects.select_related(
-            'organization'
-        ).order_by('organization__name')
+            'office'
+        ).order_by('office__name')
 
-        organization_id = self.request.query_params.get(
-            'organization_id'
+        office_id = self.request.query_params.get(
+            'office_id'
         )
 
-        if organization_id:
+        if office_id:
             queryset = queryset.filter(
-                organization_id=organization_id
+                office_id=office_id
             )
 
         return queryset

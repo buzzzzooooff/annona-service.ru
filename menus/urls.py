@@ -12,7 +12,10 @@ from .views import (
     KitchenStockView,
 )
 
+from .planning import KitchenPlanningView
+
 urlpatterns = [
+    path('planning/', KitchenPlanningView.as_view(), name='kitchen-planning'),
     path('kitchen-products/', KitchenProductsView.as_view(), name='kitchen-products'),
     path('kitchen-stock/', KitchenStockView.as_view(), name='kitchen-stock'),
     path('', MenuListView.as_view(), name='menu-list'),

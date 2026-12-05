@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from rest_framework.validators import UniqueTogetherValidator
 
 from .models import OfficeSchedule, ScheduleException
 
@@ -8,6 +9,13 @@ class OfficeScheduleSerializer(serializers.ModelSerializer):
         model = OfficeSchedule
         fields = "__all__"
         read_only_fields = ("id",)
+        validators = [
+            UniqueTogetherValidator(
+                queryset=OfficeSchedule.objects.all(),
+                fields=("office", "weekday"),
+                message="Для этого офиса уже есть расписание на выбранный день недели. Измените существующую запись.",
+            ),
+        ]
 
     def validate(self, attrs):
         instance = self.instance
@@ -24,6 +32,12 @@ class OfficeScheduleSerializer(serializers.ModelSerializer):
             "planned_delivery_time",
             instance.planned_delivery_time if instance else None,
         )
+
+        is_working_day = attrs.get("is_working_day", instance.is_working_day if instance else True)
+        if is_working_day and None in (open_time, close_time, delivery_time):
+            raise serializers.ValidationError(
+                "Укажите время открытия, закрытия и доставки для рабочего дня."
+            )
 
         if open_time is not None and close_time is not None:
             if open_time >= close_time:
@@ -47,6 +61,13 @@ class ScheduleExceptionSerializer(serializers.ModelSerializer):
         model = ScheduleException
         fields = "__all__"
         read_only_fields = ("id",)
+        validators = [
+            UniqueTogetherValidator(
+                queryset=ScheduleException.objects.all(),
+                fields=("office", "date"),
+                message="Для этого офиса уже есть исключение на выбранную дату. Измените существующую запись.",
+            ),
+        ]
 
     def validate(self, attrs):
         instance = self.instance

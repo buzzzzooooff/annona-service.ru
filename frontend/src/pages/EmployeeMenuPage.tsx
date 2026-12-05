@@ -1,11 +1,17 @@
+import EmployeeOrderActions from '../components/EmployeeOrderActions';
+import { useAuth } from '../auth';
+import './OrdersPage.css';
+import InlineConfirmation from '../components/InlineConfirmation';
+import { getApiErrorMessage } from '../api';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createEmployeeOrder,
   getEmployeeMenus,
   type Menu,
   type MenuItem,
 } from '../api/menusApi';
+import WeeklyCalendar, { dateLabel, fullDate, isoDate } from '../components/WeeklyCalendar';
 import { getOrders } from '../api/ordersApi';
 import type { Order } from '../types/orders';
 import './EmployeeMenuPage.css';
@@ -49,9 +55,16 @@ function formatOrderStatus(status: Order['status']): string {
 }
 
 export default function EmployeeMenuPage() {
+  const { user } = useAuth();
   const [menus, setMenus] = useState<Menu[]>([]);
-  const [selectedMenuId, setSelectedMenuId] = useState<number | null>(null);
+  const [receivedAt, setReceivedAt] = useState(0);
+  const [clockTick, setClockTick] = useState(0);
+  const menusLoading = useRef(false);
+  const [selectedDate, setSelectedDate] = useState('');
+  const [pendingDate, setPendingDate] = useState('');
+  const [officeToday, setOfficeToday] = useState('');
   const [quantities, setQuantities] = useState<Record<number, number>>({});
+  const [cartRevision, setCartRevision] = useState('');
   const [comment, setComment] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -62,44 +75,86 @@ export default function EmployeeMenuPage() {
   const [orderCheckError, setOrderCheckError] = useState('');
   const [orderRefreshKey, setOrderRefreshKey] = useState(0);
 
-  async function loadMenus() {
+  async function loadMenus(background = false) {
+    if (menusLoading.current) return;
+    menusLoading.current = true;
     try {
-      setLoading(true);
-      setError('');
+      if (!background) {
+        setLoading(true);
+        setError('');
+      }
 
       const data = await getEmployeeMenus();
       const publishedMenus = data.filter((menu) => menu.is_published);
 
+      setReceivedAt(performance.now());
       setMenus(publishedMenus);
 
-      setSelectedMenuId((current) => {
-        if (current && publishedMenus.some((menu) => menu.id === current)) {
-          return current;
-        }
-
-        return publishedMenus[0]?.id ?? null;
-      });
+      const zone = user?.office_timezone ?? publishedMenus.find((menu) => menu.schedule?.server_now)?.schedule?.timezone;
+      const today = zone ? new Intl.DateTimeFormat('sv-SE', { timeZone: zone }).format(new Date()) : isoDate(new Date());
+      setOfficeToday(today);
+      setSelectedDate((current) => current || today);
     } catch (err: any) {
-      setError(
+      if (!background) setError(
         err?.response?.data?.detail ||
           'Не удалось загрузить меню. Попробуйте обновить страницу.',
       );
     } finally {
-      setLoading(false);
+      menusLoading.current = false;
+      if (!background) setLoading(false);
     }
   }
 
   useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void loadMenus(true);
+    };
     void loadMenus();
+    const poll = window.setInterval(refresh, 30_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(poll);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, []);
 
   const selectedMenu = useMemo(
-    () => menus.find((menu) => menu.id === selectedMenuId) ?? null,
-    [menus, selectedMenuId],
+    () => menus.find((menu) => menu.date === selectedDate) ?? null,
+    [menus, selectedDate],
   );
 
+  const schedule = selectedMenu?.schedule;
+  const opensAt = Date.parse(schedule?.opens_at ?? '');
+  const closesAt = Date.parse(schedule?.closes_at ?? '');
+  const serverNow = Date.parse(schedule?.server_now ?? '');
+
+  const clock = useMemo(() => {
+    const now = serverNow + performance.now() - receivedAt;
+    return {
+      state: Number.isFinite(now) ? now < opensAt ? 'upcoming' : now < closesAt ? 'open' : 'closed' : undefined,
+      nextChange: now < opensAt ? opensAt - now : now < closesAt ? closesAt - now : undefined,
+    };
+  }, [opensAt, closesAt, serverNow, receivedAt, clockTick]);
+
+  const orderState = schedule?.state === 'unconfigured' ? schedule.state : clock.state ?? schedule?.state;
+
   useEffect(() => {
-    if (!selectedMenu) {
+    if (clock.nextChange === undefined || schedule?.state === 'unconfigured') return;
+    const timeout = window.setTimeout(
+      () => setClockTick((tick) => tick + 1),
+      Math.min(2_147_483_647, Math.ceil(clock.nextChange)),
+    );
+    return () => window.clearTimeout(timeout);
+  }, [clock.nextChange, schedule?.state, clockTick]);
+
+  function showTime(value?: string | null) {
+    return value && schedule
+      ? new Intl.DateTimeFormat('ru-RU', { timeZone: schedule.timezone, hour: '2-digit', minute: '2-digit' }).format(new Date(value))
+      : '—';
+  }
+
+  useEffect(() => {
+    if (!selectedDate) {
       setExistingOrder(null);
       setCheckingOrder(false);
       return;
@@ -110,11 +165,11 @@ export default function EmployeeMenuPage() {
     setCheckingOrder(true);
     setOrderCheckError('');
 
-    getOrders({ date: selectedMenu.date })
+    getOrders({ date: selectedDate })
       .then((orders) => {
         if (!cancelled) {
           setExistingOrder(
-            orders.find((order) => order.order_date === selectedMenu.date) ?? null,
+            orders.find((order) => order.order_date === selectedDate) ?? null,
           );
         }
       })
@@ -130,20 +185,11 @@ export default function EmployeeMenuPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedMenu?.date, orderRefreshKey]);
-
-  const availableItems = useMemo(
-    () =>
-      selectedMenu?.items.filter((item) => item.is_available) ?? [],
-    [selectedMenu],
-  );
+  }, [selectedDate, orderRefreshKey]);
 
   const cartItems = useMemo(
-    () =>
-      availableItems.filter(
-        (item) => (quantities[item.id] ?? 0) > 0,
-      ),
-    [availableItems, quantities],
+    () => selectedMenu?.items.filter((item) => (quantities[item.id] ?? 0) > 0) ?? [],
+    [selectedMenu, quantities],
   );
 
   const totalQuantity = cartItems.reduce(
@@ -157,7 +203,20 @@ export default function EmployeeMenuPage() {
     0,
   );
 
+  const budget = selectedMenu?.budget;
+  const overBudget = Boolean(budget && Math.round(totalPrice * 100) > Math.round(Number(budget.remaining) * 100));
+
+  const cartHasItems = Object.values(quantities).some((quantity) => quantity > 0);
+  const cartChanged = cartHasItems && cartRevision !== selectedMenu?.checkout_revision;
+
+  function clearCart() {
+    setQuantities({});
+    setCartRevision('');
+  }
+
   function changeQuantity(item: MenuItem, difference: number) {
+    if (orderState !== 'open' || submitting || !selectedMenu || cartChanged || existingOrder || checkingOrder || orderCheckError) return;
+    if (!cartHasItems && difference > 0) setCartRevision(selectedMenu.checkout_revision);
     setQuantities((current) => {
       const next = Math.max(
         0,
@@ -165,7 +224,7 @@ export default function EmployeeMenuPage() {
       );
 
       if (
-        item.stock_quantity !== null &&
+        difference > 0 && item.stock_quantity !== null &&
         next > item.stock_quantity
       ) {
         return current;
@@ -179,7 +238,7 @@ export default function EmployeeMenuPage() {
   }
 
   async function handleCreateOrder() {
-    if (!selectedMenu || cartItems.length === 0) {
+    if (existingOrder || checkingOrder || orderCheckError || !selectedMenu || !cartRevision || orderState !== 'open' || cartItems.length === 0) {
       setError('Добавьте хотя бы одно блюдо в заказ.');
       return;
     }
@@ -196,6 +255,7 @@ export default function EmployeeMenuPage() {
 
       const order = await createEmployeeOrder(
         selectedMenu.id,
+        cartRevision,
         items,
         comment,
       );
@@ -204,21 +264,22 @@ export default function EmployeeMenuPage() {
         `Заказ №${order.id} успешно оформлен на ${formatDate(order.order_date)}.`,
       );
 
-      setQuantities({});
+      clearCart();
       setComment('');
       setOrderRefreshKey((value) => value + 1);
     } catch (err: any) {
       const data = err?.response?.data;
+      if ([404, 409].includes(err?.response?.status)) {
+        clearCart();
+        await loadMenus(true);
+        setError(err.response.status === 409
+          ? data?.detail || 'Меню или цены изменились. Соберите заказ заново.'
+          : 'Меню больше недоступно. Заказ не оформлен.');
+        return;
+      }
 
-      const message =
-        data?.detail ||
-        data?.items ||
-        data?.non_field_errors?.[0] ||
-        'Не удалось оформить заказ. Возможно, заказ на эту дату уже существует или блюдо закончилось.';
-
-      setError(
-        Array.isArray(message) ? message.join(' ') : String(message),
-      );
+      setError(getApiErrorMessage(err, 'Не удалось оформить заказ. Повторите попытку.'));
+      await loadMenus(true);
     } finally {
       setSubmitting(false);
     }
@@ -235,8 +296,8 @@ export default function EmployeeMenuPage() {
   return (
     <section className="employee-menu-page">
       <div className="welcome-block">
-        <span className="eyebrow">FOODOFFICE</span>
-        <h1>Меню</h1>
+        <span className="eyebrow">АННОНА СЕРВИС</span>
+        <h1>Оформить заказ</h1>
         <p>Выберите блюда и оформите заказ на нужную дату.</p>
       </div>
 
@@ -246,49 +307,65 @@ export default function EmployeeMenuPage() {
         </div>
       )}
 
+      {cartChanged && (
+        <div className="menu-message menu-error" role="status">
+          Меню или цены изменились. Проверьте блюда и соберите заказ заново.
+          <div>
+            <button type="button" className="menu-secondary-button" onClick={clearCart}>
+              Очистить корзину
+            </button>
+          </div>
+        </div>
+      )}
+
       {success && (
         <div className="menu-message menu-success" role="status">
           {success}
         </div>
       )}
 
-      {menus.length === 0 ? (
-        <div className="menu-empty">
-          <h2>Опубликованного меню пока нет</h2>
-          <p>
-            Когда кухня опубликует меню для вашей организации,
-            оно появится здесь.
-          </p>
-          <button
-            type="button"
-            className="menu-secondary-button"
-            onClick={() => void loadMenus()}
-          >
-            Обновить меню
-          </button>
-        </div>
-      ) : (
+      {selectedDate && (
         <>
-          <div className="menu-date-selector">
-            <label htmlFor="employee-menu-date">Дата меню</label>
-            <select
-              id="employee-menu-date"
-              value={selectedMenuId ?? ''}
-              onChange={(event) => {
-                setSelectedMenuId(Number(event.target.value));
-                setQuantities({});
-                setError('');
-                setSuccess('');
-              }}
-            >
-              {menus.map((menu) => (
-                <option key={menu.id} value={menu.id}>
-                  {formatDate(menu.date)}
-                  {menu.title ? ` — ${menu.title}` : ''}
-                </option>
-              ))}
-            </select>
-          </div>
+          <WeeklyCalendar date={selectedDate} disabled={submitting} caption={(date) => {
+            const past = date < (officeToday || isoDate(new Date()));
+            return { text: past ? 'Прошедшая дата' : menus.some((menu) => menu.date === date) ? 'Есть меню' : 'Нет меню',
+              shortText: past ? 'Прошло' : undefined,
+              tone: past ? 'past' : menus.some((menu) => menu.date === date) ? 'available' : undefined };
+          }} onChange={(date) => {
+            if (date === selectedDate) return;
+            if (cartHasItems) { setPendingDate(date); return; }
+            setSelectedDate(date);
+            clearCart();
+            setError('');
+            setSuccess('');
+          }} />
+          {pendingDate && <InlineConfirmation message="При смене даты текущая корзина очистится."
+            action="Перейти к другой дате" cancel={() => setPendingDate('')} confirm={() => {
+              setSelectedDate(pendingDate);
+              setPendingDate('');
+              clearCart();
+              setError('');
+              setSuccess('');
+            }} />}
+
+          {existingOrder?.order_date === selectedDate && <article className="employee-menu-existing">
+            <header className="employee-order-header">
+              <div><p>{dateLabel(selectedDate, fullDate)}</p><h2>Заказ №{existingOrder.id}</h2></div>
+              <span className="employee-order-status" data-status={existingOrder.status}>{formatOrderStatus(existingOrder.status)}</span>
+            </header>
+            <div className="employee-order-total"><span>Итого</span><strong>{formatPrice(existingOrder.total_amount)}</strong></div>
+            {existingOrder.status === 'cancelled' && <p>Повторное оформление на эту дату недоступно.</p>}
+            <EmployeeOrderActions key={existingOrder.id} order={existingOrder} onChange={(updated) => {
+              setExistingOrder((current) => current?.id === updated.id ? updated : current);
+              if (updated.status === 'cancelled') void loadMenus(true);
+            }} />
+          </article>}
+
+          {!selectedMenu && <div className="menu-empty employee-date-empty">
+            <h2>{dateLabel(selectedDate, fullDate)}</h2>
+            <p>Меню на эту дату пока не опубликовано.</p>
+            <button type="button" className="menu-secondary-button" onClick={() => void loadMenus(true)}>Обновить меню</button>
+          </div>}
 
           {selectedMenu && (
             <>
@@ -297,9 +374,11 @@ export default function EmployeeMenuPage() {
                   <h2>{selectedMenu.title || 'Меню на день'}</h2>
                   <p>{formatDate(selectedMenu.date)}</p>
                 </div>
-                <span className="menu-published-label">
-                  Меню опубликовано
-                </span>
+                <div className="employee-delivery-window">
+                  <p><span>Доставка</span><strong>{schedule?.delivery_at ? `к ${showTime(schedule.delivery_at)}` : 'Время не указано'}</strong></p>
+                  <p><span>Приём заказов</span><strong>{schedule?.opens_at && schedule.closes_at
+                    ? `${showTime(schedule.opens_at)}–${showTime(schedule.closes_at)}` : 'Расписание не настроено'}</strong></p>
+                </div>
               </div>
 
               {selectedMenu.items.length === 0 ? (
@@ -343,6 +422,12 @@ export default function EmployeeMenuPage() {
                           )}
 
                           <h3>{item.product_name}</h3>
+                          {(item.is_halal || item.energy_kcal != null) && (
+                            <div className="employee-dish-badges">
+                              {item.is_halal && <small>Халяль</small>}
+                              {item.energy_kcal != null && <small>{item.energy_kcal} Ккал</small>}
+                            </div>
+                          )}
 
                           {ingredients.length > 0 && (
                             <div className="employee-dish-details">
@@ -363,7 +448,7 @@ export default function EmployeeMenuPage() {
                               {formatPrice(item.price)}
                             </strong>
 
-                            {soldOut ? (
+                            {orderState !== 'open' || existingOrder ? null : soldOut ? (
                               <span className="employee-dish-unavailable">
                                 Нет в наличии
                               </span>
@@ -372,7 +457,7 @@ export default function EmployeeMenuPage() {
                                 <button
                                   type="button"
                                   aria-label={`Уменьшить ${item.product_name}`}
-                                  disabled={quantity === 0}
+                                  disabled={quantity === 0 || Boolean(existingOrder) || checkingOrder || Boolean(orderCheckError)}
                                   onClick={() => changeQuantity(item, -1)}
                                 >
                                   −
@@ -384,8 +469,8 @@ export default function EmployeeMenuPage() {
                                   type="button"
                                   aria-label={`Добавить ${item.product_name}`}
                                   disabled={
-                                    item.stock_quantity !== null &&
-                                    quantity >= item.stock_quantity
+                                    Boolean(existingOrder) || checkingOrder || Boolean(orderCheckError) || (item.stock_quantity !== null &&
+                                    quantity >= item.stock_quantity)
                                   }
                                   onClick={() => changeQuantity(item, 1)}
                                 >
@@ -405,17 +490,7 @@ export default function EmployeeMenuPage() {
                 <div className="menu-empty">
                   Проверяем наличие заказа на эту дату...
                 </div>
-              ) : existingOrder ? (
-                <div className="menu-empty" role="status">
-                  <h2>Заказ на эту дату уже оформлен</h2>
-                  <p>Номер заказа: №{existingOrder.id}</p>
-                  <p>Статус: {formatOrderStatus(existingOrder.status)}</p>
-                  <p>Сумма: {formatPrice(existingOrder.total_amount)}</p>
-                  {existingOrder.status === 'cancelled' && (
-                    <p>Заказ отменён. Повторное оформление на эту дату невозможно.</p>
-                  )}
-                </div>
-              ) : orderCheckError ? (
+              ) : existingOrder ? null : orderCheckError ? (
                 <div className="menu-message menu-error" role="alert">
                   {orderCheckError}
                   <button
@@ -426,6 +501,8 @@ export default function EmployeeMenuPage() {
                     Проверить ещё раз
                   </button>
                 </div>
+              ) : orderState !== 'open' ? (
+                <div className="menu-empty">{orderState === 'upcoming' ? 'Приём заказов ещё не открыт' : 'Приём заказов на эту дату закрыт'}</div>
               ) : (
               <div className="employee-cart">
                 <div className="employee-cart-heading">
@@ -438,6 +515,9 @@ export default function EmployeeMenuPage() {
 
                   <strong>{formatPrice(totalPrice)}</strong>
                 </div>
+
+                {budget && <p>Дневной лимит: {formatPrice(budget.amount)}. Осталось на сегодня: {formatPrice(Math.max(0, Number(budget.remaining) - totalPrice))}.</p>}
+                {overBudget && <p className="menu-message menu-error" role="status">Лимит превышен на {formatPrice(totalPrice - Number(budget?.remaining))}. Уберите часть блюд.</p>}
 
                 {cartItems.length > 0 ? (
                   <div className="employee-cart-items">
@@ -479,12 +559,10 @@ export default function EmployeeMenuPage() {
                 <button
                   type="button"
                   className="employee-order-button"
-                  disabled={submitting || cartItems.length === 0}
+                  disabled={submitting || overBudget || cartItems.length === 0 || orderState !== 'open'}
                   onClick={() => void handleCreateOrder()}
                 >
-                  {submitting
-                    ? 'Оформляем заказ...'
-                    : 'Оформить заказ'}
+                  {submitting ? 'Оформляем заказ…' : 'Оформить заказ'}
                 </button>
               </div>
               )}
