@@ -37,6 +37,7 @@ ACTIONS = {
     'admin-password-reset': 'Сброс пароля администратором',
     'employee-password-reset-request': 'Запрос сброса пароля',
     'employee-password-reset-confirm': 'Смена забытого пароля',
+    'employee-invitation': 'Повторная отправка приглашения',
     'employee-detail': 'Изменение профиля сотрудника',
     'operator-detail': 'Изменение профиля команды кухни',
     'order-detail': 'Изменение заказа',

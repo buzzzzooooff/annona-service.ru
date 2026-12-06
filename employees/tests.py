@@ -179,6 +179,24 @@ class EmployeeProfileAccessTests(TestCase):
         self.assertIsNone(updated.data['temporary_password'])
         self.assertFalse(updated.data['is_first_login'])
 
+    def test_smtp_rejection_is_reported_without_losing_the_employee(self):
+        from smtplib import SMTPRecipientsRefused
+        from unittest.mock import patch
+
+        self.client.force_login(self.superadmin)
+        address = 'rejected@example.com'
+        rejected = SMTPRecipientsRefused({address: (550, b'5.1.1 Mailbox not found')})
+        with patch('employees.mail.send_employee_invitation', side_effect=rejected):
+            response = self.client.post('/api/employees/create/', {
+                'first_name': 'Тест', 'last_name': 'Отказ', 'email': address,
+                'phone': '+79990004727', 'organization': self.organization.pk, 'office': self.office.pk,
+                'employee_number': 'MAIL-REJECT', 'password': 'Temporary-password-47!',
+            }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['invitation']['status'], 'rejected')
+        self.assertIn('не найден', response.data['invitation']['message'])
+        self.assertTrue(EmployeeProfile.objects.filter(employee_number='MAIL-REJECT').exists())
+
     def test_invitation_uses_card_and_employee_login_link(self):
         self.client.force_login(self.superadmin)
         with self.captureOnCommitCallbacks(execute=True):
@@ -192,6 +210,7 @@ class EmployeeProfileAccessTests(TestCase):
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(response.data['username'], 'EgorOrlov4727')
         self.assertNotIn('password', response.data)
+        self.assertEqual(response.data['invitation']['status'], 'sent')
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ['new-employee@example.com'])
         self.assertIn('000456', mail.outbox[0].body)

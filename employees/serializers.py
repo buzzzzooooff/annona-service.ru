@@ -5,7 +5,6 @@ from django.db import transaction
 from rest_framework import serializers
 
 from accounts.models import User
-from .mail import send_employee_invitation
 from .usernames import generated_username, phone_digits
 from organizations.models import Organization, Office, Kitchen
 from .models import EmployeeProfile, KitchenOperatorProfile
@@ -204,11 +203,6 @@ class EmployeeCreateSerializer(serializers.Serializer):
             office=office,
             **validated_data,
         )
-
-        if user.email:
-            transaction.on_commit(lambda: send_employee_invitation(
-                user.email, profile.employee_number, user.first_name,
-            ))
 
         return profile
 

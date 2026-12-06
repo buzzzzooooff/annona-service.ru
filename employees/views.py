@@ -3,11 +3,12 @@ from rest_framework.response import Response
 
 from django.shortcuts import get_object_or_404
 
-from rest_framework import generics
+from rest_framework import generics, status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 
 from accounts.models import User
+from .mail import employee_invitation_result
 from .models import EmployeeProfile, KitchenOperatorProfile
 from .serializers import (
     EmployeeProfileSerializer,
@@ -57,6 +58,21 @@ class EmployeeCreateView(
     generics.CreateAPIView,
 ):
     serializer_class = EmployeeCreateSerializer
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        profile = serializer.save()
+        return Response({
+            **serializer.data, 'invitation': employee_invitation_result(profile),
+        }, status=status.HTTP_201_CREATED)
+
+
+class EmployeeInvitationView(SuperAdminPermission, generics.GenericAPIView):
+    queryset = EmployeeProfile.objects.select_related('user')
+
+    def post(self, request, *args, **kwargs):
+        return Response(employee_invitation_result(self.get_object()))
 
 
 class EmployeeDetailView(generics.RetrieveUpdateAPIView):

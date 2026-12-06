@@ -150,6 +150,21 @@ export default function AdminPage() {
     return () => { active = false; };
   }, [section, editingId]);
   const [issuedPassword, setIssuedPassword] = useState<{ password: string; label: string } | null>(null);
+  const [employeeSearch, setEmployeeSearch] = useState('');
+  const [invitation, setInvitation] = useState<{ status: string; message: string }>();
+  const [sendingInvitation, setSendingInvitation] = useState(false);
+
+  async function resendInvitation() {
+    if (!editingId || sendingInvitation) return;
+    setSendingInvitation(true);
+    setInvitation(undefined);
+    try {
+      const { data } = await api.post(`/employees/${editingId}/invitation/`);
+      setInvitation(data);
+    } catch (failure) {
+      setInvitation({ status: 'failed', message: getApiErrorMessage(failure, 'Не удалось отправить приглашение.') });
+    } finally { setSendingInvitation(false); }
+  }
   const [createdLogin, setCreatedLogin] = useState('');
   const [showDraftPassword, setShowDraftPassword] = useState(false);
 
@@ -352,6 +367,8 @@ export default function AdminPage() {
     setCreatedLogin('');
     setShowDraftPassword(false);
     setRowFilter('');
+    setEmployeeSearch('');
+    setInvitation(undefined);
     void loadData();
   }, [section]);
 
@@ -379,6 +396,7 @@ export default function AdminPage() {
   }
 
   function startEditing(row: AdminRecord) {
+    setInvitation(undefined);
     const record = row as any;
     const next = { ...emptyForms[section], ...record };
 
@@ -494,7 +512,11 @@ export default function AdminPage() {
         else await createKitchen(payload);
       } else if (section === 'employees') {
         if (editingId) await updateEmployee(editingId, payload);
-        else username = (await createEmployee(payload)).data.username;
+        else {
+          const { data } = await createEmployee(payload);
+          username = data.username;
+          setInvitation(data.invitation);
+        }
       } else {
         if (editingId) await updateOperator(editingId, payload);
         else username = (await createOperator(payload)).data.username;
@@ -516,9 +538,18 @@ export default function AdminPage() {
   }
 
   const isPeopleSection = section === 'employees' || section === 'operators';
-  const filteredRows = rows.filter((row) =>
-    (!rowFilter || String(row.id) === rowFilter) &&
-    (section !== 'operators' || !kitchenFilter || String((row as KitchenOperator).kitchen) === kitchenFilter));
+  const searchTerms = employeeSearch.trim().toLocaleLowerCase('ru').split(/\s+/).filter(Boolean);
+  const filteredRows = rows.filter((row) => {
+    if (section === 'employees' && 'employee_number' in row) {
+      const fields = [getRowName(row), row.username, row.email, row.phone,
+        row.phone?.replace(/\D/g, ''), row.employee_number, getRowDetails(row)]
+        .filter(Boolean).join(' ').toLocaleLowerCase('ru');
+      return searchTerms.every((term) => fields.includes(term)
+        || (/^[+()\d-]+$/.test(term) && fields.includes(term.replace(/\D/g, ''))));
+    }
+    return (!rowFilter || String(row.id) === rowFilter)
+      && (section !== 'operators' || !kitchenFilter || String((row as KitchenOperator).kitchen) === kitchenFilter);
+  });
   const rowGroups = section === 'operators'
     ? [
         { title: 'Операторы', rows: filteredRows.filter((row) => (row as KitchenOperator).role === 'operator') },
@@ -713,6 +744,9 @@ export default function AdminPage() {
         </div>
       </form>
 
+      {invitation && <p className={invitation.status === 'sent' ? 'admin-issued-password' : 'admin-hint'}
+        role="status">{invitation.message}</p>}
+
       {(createdLogin || issuedPassword) && (
         <section className="admin-issued-password" aria-label="Данные для входа">
           {createdLogin && <div>Логин: <strong>{createdLogin}</strong></div>}
@@ -729,6 +763,10 @@ export default function AdminPage() {
       {isPeopleSection && editingId && (
         <section className="admin-form">
           <h2>Пароль</h2>
+          {section === 'employees' && form.email && <button className="admin-secondary-button" type="button"
+            disabled={sendingInvitation} onClick={() => void resendInvitation()}>
+            {sendingInvitation ? 'Отправляем…' : 'Отправить приглашение'}
+          </button>}
           {section === 'employees' && <label className="admin-field">
             <span>Временный пароль</span>
             <input readOnly value={employeePassword
@@ -759,11 +797,14 @@ export default function AdminPage() {
         {section === 'operators' && <label>Кухня <select value={kitchenFilter} onChange={(event) => { setKitchenFilter(event.target.value); setRowFilter(''); }}>
           <option value="">Все кухни</option>{kitchens.map((kitchen) => <option key={kitchen.id} value={kitchen.id}>{kitchen.name}</option>)}
         </select></label>}
-        <label>Запись <select value={rowFilter} onChange={(event) => setRowFilter(event.target.value)}>
+        {section === 'employees' ? <label>Поиск сотрудников
+          <input type="search" className="admin-search" value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)}
+            placeholder="Имя, фамилия, почта, логин, телефон или карта" />
+        </label> : <label>Запись <select value={rowFilter} onChange={(event) => setRowFilter(event.target.value)}>
           <option value="">Все записи</option>
           {rows.filter((row) => section !== 'operators' || !kitchenFilter || String((row as KitchenOperator).kitchen) === kitchenFilter)
             .map((row) => <option key={row.id} value={row.id}>{getRowName(row)}{section === 'offices' ? ` · ${getRowDetails(row)}` : ''}</option>)}
-        </select></label>
+        </select></label>}
       </div>
 
       {loading ? (
@@ -772,7 +813,7 @@ export default function AdminPage() {
         <section key={group.title} className="admin-record-group">
           <h2>{group.title} ({group.rows.length})</h2>
           {group.rows.length === 0 ? (
-            <p className="admin-empty">{rowFilter || kitchenFilter ? 'Ничего не найдено' : 'Записей пока нет'}</p>
+            <p className="admin-empty">{rowFilter || kitchenFilter || employeeSearch.trim() ? 'Ничего не найдено' : 'Записей пока нет'}</p>
           ) : (
             <div className="admin-table-wrap">
               <table className="admin-table">
