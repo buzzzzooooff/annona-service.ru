@@ -1,5 +1,6 @@
 from accounts.temporary_passwords import read_temporary_password
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from django.shortcuts import get_object_or_404
 
@@ -68,11 +69,10 @@ class EmployeeCreateView(
         }, status=status.HTTP_201_CREATED)
 
 
-class EmployeeInvitationView(SuperAdminPermission, generics.GenericAPIView):
-    queryset = EmployeeProfile.objects.select_related('user')
-
-    def post(self, request, *args, **kwargs):
-        return Response(employee_invitation_result(self.get_object()))
+class EmployeeInvitationView(SuperAdminPermission, APIView):
+    def post(self, request, pk):
+        profile = get_object_or_404(EmployeeProfile.objects.select_related('user'), pk=pk)
+        return Response(employee_invitation_result(profile))
 
 
 class EmployeeDetailView(generics.RetrieveUpdateAPIView):
