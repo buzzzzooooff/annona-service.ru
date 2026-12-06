@@ -1,6 +1,10 @@
+import base64
+import gzip
 import os
+from tempfile import NamedTemporaryFile
 
 from django.contrib.auth.password_validation import validate_password
+from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
@@ -24,4 +28,10 @@ class Command(BaseCommand):
         User.objects.create_superuser(
             username=user.username, role=user.role, password=password, is_first_login=False,
         )
+        snapshot = os.environ.get('ANNONA_CUTOVER_FIXTURE')
+        if snapshot:
+            with NamedTemporaryFile(suffix='.json') as fixture:
+                fixture.write(gzip.decompress(base64.b64decode(snapshot, validate=True)))
+                fixture.flush()
+                call_command('loaddata', fixture.name, verbosity=0)
         self.stdout.write(self.style.SUCCESS('Initial administrator created.'))

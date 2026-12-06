@@ -312,7 +312,7 @@ export default function SettingsPage() {
     <div className="settings-page">
       <div className="settings-header">
         <div>
-          <h1>{admin ? 'Настройки' : 'Окна заказа'}</h1>
+          <h1>{admin ? 'Лимиты' : 'Окна заказа'}</h1>
           <p>{admin ? 'Лимиты питания и расписание офисов' : 'Расписание приёма заказов и доставки по офисам'}</p>
         </div>
         <button className="settings-refresh" onClick={() => void loadData()}>

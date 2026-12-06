@@ -143,6 +143,42 @@ class EmployeeProfileAccessTests(TestCase):
                 self.assertEqual(login.status_code, 200, login.data)
                 self.assertFalse(login.data['user']['is_first_login'])
 
+    def test_temporary_password_is_only_available_to_admin_until_setup(self):
+        temporary = 'Temporary-password-47!'
+        self.client.force_login(self.superadmin)
+        response = self.client.post('/api/employees/create/', {
+            'first_name': 'Тест', 'last_name': 'Сотрудник',
+            'phone': '+79990004727', 'organization': self.organization.pk, 'office': self.office.pk,
+            'employee_number': 'TEMP-PASSWORD-CARD', 'password': temporary,
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        profile = EmployeeProfile.objects.select_related('user').get(pk=response.data['id'])
+        path = f'/api/employees/{profile.pk}/'
+        self.assertNotEqual(profile.user.temporary_password_ciphertext, temporary)
+        self.assertNotIn('temporary_password', self.client.get('/api/employees/').data[0])
+        self.assertEqual(self.client.get(path).data['temporary_password'], temporary)
+
+        operator = APIClient()
+        operator.force_login(self.operator_user)
+        self.assertNotIn('temporary_password', operator.get(path).data)
+
+        employee = APIClient()
+        response = employee.post('/api/auth/employee/login/', {
+            'employee_number': profile.employee_number, 'password': temporary,
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        new_password = 'Permanent-password-47!'
+        response = employee.post('/api/auth/change-password/', {
+            'current_password': temporary, 'new_password': new_password,
+            'new_password_confirm': new_password, 'privacy_consent': True,
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        profile.user.refresh_from_db()
+        self.assertEqual(profile.user.temporary_password_ciphertext, '')
+        updated = self.client.get(path)
+        self.assertIsNone(updated.data['temporary_password'])
+        self.assertFalse(updated.data['is_first_login'])
+
     def test_invitation_uses_card_and_employee_login_link(self):
         self.client.force_login(self.superadmin)
         with self.captureOnCommitCallbacks(execute=True):

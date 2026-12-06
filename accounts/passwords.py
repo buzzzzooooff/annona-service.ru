@@ -19,7 +19,7 @@ def privacy_consent_context(user):
 def set_permanent_password(user, password):
     previous_password = user.password
     user.set_password(password)
-    updates = {'password': user.password, 'is_first_login': False}
+    updates = {'password': user.password, 'is_first_login': False, 'temporary_password_ciphertext': ''}
     if user.requires_privacy_consent:
         updates.update(
             privacy_consent_at=timezone.now(),

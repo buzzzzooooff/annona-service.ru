@@ -22,6 +22,8 @@ class User(AbstractUser):
         verbose_name='Первый вход',
     )
 
+    temporary_password_ciphertext = models.TextField(blank=True, editable=False)
+
     privacy_consent_at = models.DateTimeField(
         null=True, blank=True, editable=False, verbose_name='Дата согласия на обработку персональных данных',
     )

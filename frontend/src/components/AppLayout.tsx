@@ -84,7 +84,7 @@ const navigation: Record<
     },
     { label: 'Обращения', path: '/feedback', icon: MessageSquare },
     { label: 'Контроль', path: '/control', icon: ClipboardList },
-    { label: 'Настройки', path: '/settings', icon: Settings },
+    { label: 'Лимиты', path: '/settings', icon: Settings },
   ],
 };
 
@@ -567,7 +567,7 @@ export function SectionPage() {
     '/operator/menu': 'Управление меню',
     '/catalog': 'Каталог',
     '/reports': 'Отчёты',
-    '/settings': 'Настройки',
+    '/settings': 'Лимиты',
   };
 
   const title = titles[location.pathname] ?? 'Раздел';

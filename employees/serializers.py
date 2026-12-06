@@ -1,3 +1,4 @@
+from accounts.temporary_passwords import encrypt_temporary_password
 
 from django.db import transaction
 
@@ -193,6 +194,7 @@ class EmployeeCreateSerializer(serializers.Serializer):
             password=password,
             role='employee',
             is_first_login=True,
+            temporary_password_ciphertext=encrypt_temporary_password(password),
             **user_fields,
         )
 

@@ -1,3 +1,4 @@
+from .temporary_passwords import encrypt_temporary_password
 
 from django.contrib.auth import login, logout, update_session_auth_hash
 from django.http import Http404
@@ -109,7 +110,11 @@ class AdminPasswordResetView(APIView):
 
         user.set_password(serializer.validated_data['new_password'])
         user.is_first_login = user.role not in (User.Role.OPERATOR, User.Role.MANAGER)
-        user.save(update_fields=['password', 'is_first_login'])
+        user.temporary_password_ciphertext = (
+            encrypt_temporary_password(serializer.validated_data['new_password'])
+            if user.role == User.Role.EMPLOYEE else ''
+        )
+        user.save(update_fields=['password', 'is_first_login', 'temporary_password_ciphertext'])
 
         return Response({
             'detail': (

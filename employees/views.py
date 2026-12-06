@@ -1,3 +1,5 @@
+from accounts.temporary_passwords import read_temporary_password
+from rest_framework.response import Response
 
 from django.shortcuts import get_object_or_404
 
@@ -83,6 +85,16 @@ class EmployeeDetailView(generics.RetrieveUpdateAPIView):
                 return profile
 
         raise PermissionDenied('Нет доступа к профилю сотрудника.')
+
+    def retrieve(self, request, *args, **kwargs):
+        profile = self.get_object()
+        data = self.get_serializer(profile).data
+        if request.user.role == User.Role.SUPERADMIN:
+            data['is_first_login'] = profile.user.is_first_login
+            data['temporary_password'] = read_temporary_password(profile.user)
+        response = Response(data)
+        response['Cache-Control'] = 'no-store'
+        return response
 
     def update(self, request, *args, **kwargs):
         if request.user.role == 'operator':

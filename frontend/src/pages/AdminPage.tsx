@@ -137,6 +137,18 @@ export default function AdminPage() {
   const [error, setError] = useState('');
   const [temporaryPassword, setTemporaryPassword] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
+  const [employeePassword, setEmployeePassword] = useState<{ is_first_login: boolean; temporary_password: string | null }>();
+  const [employeePasswordError, setEmployeePasswordError] = useState(false);
+  useEffect(() => {
+    setEmployeePassword(undefined);
+    setEmployeePasswordError(false);
+    if (section !== 'employees' || !editingId) return;
+    let active = true;
+    api.get(`/employees/${editingId}/`).then(({ data }) => {
+      if (active) setEmployeePassword(data);
+    }).catch(() => { if (active) setEmployeePasswordError(true); });
+    return () => { active = false; };
+  }, [section, editingId]);
   const [issuedPassword, setIssuedPassword] = useState<{ password: string; label: string } | null>(null);
   const [createdLogin, setCreatedLogin] = useState('');
   const [showDraftPassword, setShowDraftPassword] = useState(false);
@@ -422,6 +434,7 @@ export default function AdminPage() {
     setError('');
     try {
       await api.post(`/auth/users/${form.user}/reset-password/`, { new_password: temporaryPassword });
+      if (section === 'employees') setEmployeePassword({ is_first_login: true, temporary_password: temporaryPassword });
       setTemporaryPassword('');
       setIssuedPassword({
         password: temporaryPassword, label: section === 'employees' ? 'Новый временный пароль' : 'Новый пароль',
@@ -715,7 +728,15 @@ export default function AdminPage() {
 
       {isPeopleSection && editingId && (
         <section className="admin-form">
-          <h2>Сброс пароля</h2>
+          <h2>Пароль</h2>
+          {section === 'employees' && <label className="admin-field">
+            <span>Временный пароль</span>
+            <input readOnly value={employeePassword
+              ? employeePassword.is_first_login
+                ? employeePassword.temporary_password ?? 'Временный пароль недоступен. При необходимости сбросьте его.'
+                : 'Сотрудник уже задал свой пароль'
+              : employeePasswordError ? 'Не удалось загрузить данные о пароле' : 'Загружаем…'} />
+          </label>}
           <p>{section === 'employees' ? 'Сотрудник сменит временный пароль при входе.' : 'Новый пароль начнёт действовать сразу.'}</p>
           <label className="admin-field">
             <span>{section === 'employees' ? 'Новый временный пароль' : 'Новый пароль'}</span>
