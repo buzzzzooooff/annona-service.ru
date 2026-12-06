@@ -1,5 +1,5 @@
 
-import { useState, type FormEvent } from 'react';
+import { useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { api } from '../api';
@@ -8,6 +8,7 @@ import { useAuth } from '../auth';
 export default function ChangePasswordPage() {
   const { user, loading, refreshUser } = useAuth();
   const navigate = useNavigate();
+  const form = useRef<HTMLFormElement>(null);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -28,8 +29,8 @@ export default function ChangePasswordPage() {
     return <Navigate to="/dashboard" replace />;
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function savePassword() {
+    if (submitting || !form.current?.reportValidity()) return;
     setError('');
 
     if (newPassword.length < 8) {
@@ -88,10 +89,19 @@ export default function ChangePasswordPage() {
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="login-form">
+        <form ref={form} onSubmit={(event) => event.preventDefault()} className="login-form"
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.target instanceof HTMLInputElement
+              && event.target.type === 'password') {
+              event.preventDefault();
+              void savePassword();
+            }
+          }}>
+          <input type="hidden" name="username" autoComplete="username" value={user.username} />
           <label htmlFor="current-password">Текущий пароль</label>
           <input
             id="current-password"
+            name="current_password"
             type="password"
             autoComplete="current-password"
             value={currentPassword}
@@ -102,6 +112,7 @@ export default function ChangePasswordPage() {
           <label htmlFor="new-password">Новый пароль</label>
           <input
             id="new-password"
+            name="new_password"
             type="password"
             autoComplete="new-password"
             value={newPassword}
@@ -113,6 +124,7 @@ export default function ChangePasswordPage() {
           <label htmlFor="confirm-password">Повторите новый пароль</label>
           <input
             id="confirm-password"
+            name="new_password_confirm"
             type="password"
             autoComplete="new-password"
             value={confirmPassword}
@@ -144,7 +156,8 @@ export default function ChangePasswordPage() {
 
           <button
             className="primary-button login-submit"
-            type="submit"
+            type="button"
+            onClick={() => void savePassword()}
             disabled={submitting || (user.requires_privacy_consent && !privacyConsent)}
           >
             {submitting ? 'Сохранение…' : user.requires_privacy_consent ? 'Войти' : 'Сохранить пароль'}
