@@ -46,3 +46,9 @@ a {
 #root {
   min-height: 100vh;
 }
+
+@media (max-width: 700px) {
+  body { min-width: 0; }
+  main section, main article, main fieldset { min-width: 0; }
+  main img { max-width: 100%; }
+}

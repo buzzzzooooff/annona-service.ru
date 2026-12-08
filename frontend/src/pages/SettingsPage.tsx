@@ -353,7 +353,7 @@ export default function SettingsPage() {
         <section className="settings-section">
           <h2>Дневные лимиты офисов</h2>
           <p className="settings-description">
-            Общий бюджет на заказы всех сотрудников офиса за день.
+            Общий бюджет на заказы всех сотрудников офиса за день. Новый лимит применяется сразу. Оформленные заказы сохраняются и учитываются в остатке.
           </p>
 
           <form className="settings-form" onSubmit={handleLimitSubmit}>
@@ -444,7 +444,7 @@ export default function SettingsPage() {
         <section className="settings-section">
           <h2>Недельное расписание офисов</h2>
           <p className="settings-description">
-            {admin ? 'Настройте время открытия и закрытия заказов для каждого офиса.' : 'Время приёма заказов по офисам вашей кухни.'}
+            {admin ? 'Новое расписание применяется сразу, включая сегодняшний день, если на него нет исключения. Оформленные заказы сохраняются.' : 'Время приёма заказов по офисам вашей кухни.'}
           </p>
 
           {admin && (

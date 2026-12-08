@@ -1,7 +1,7 @@
 import { useOfficeScope } from '../officeScope';
 import EmployeeDashboard from '../pages/EmployeeDashboard';
 import AdminOverview from '../pages/AdminOverview';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 
 import {
@@ -14,6 +14,8 @@ import {
 import {
   UtensilsCrossed,
   House,
+  Menu,
+  X,
   ClipboardList,
   FileText,
   Bell,
@@ -99,6 +101,21 @@ export default function AppLayout() {
   const { officeId, setOfficeId, offices } = useOfficeScope();
   const { user, logout } = useAuth();
   const [unreadCount, setUnreadCount] = useState(0);
+  const mobileMenu = useRef<HTMLDialogElement>(null);
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    mobileMenu.current?.close();
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 701px)');
+    const closeOnDesktop = () => { if (desktop.matches) mobileMenu.current?.close(); };
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => desktop.removeEventListener('change', closeOnDesktop);
+  }, []);
+
 
   useEffect(() => {
     let mounted = true;
@@ -150,9 +167,7 @@ export default function AppLayout() {
     </label>
   );
 
-  return (
-    <div className="app-shell">
-      <aside className="sidebar">
+  const sidebar = <>
         <div className="sidebar-brand">
           <div className="sidebar-logo">
             <img src={`${import.meta.env.BASE_URL}annona.svg`} alt="" />
@@ -179,6 +194,7 @@ export default function AppLayout() {
               end={path === '/dashboard'}
               aria-label={label}
               title={label}
+              onClick={() => mobileMenu.current?.close()}
             >
               <Icon size={19} />
               <span className="nav-label">{label}</span>
@@ -234,10 +250,27 @@ export default function AppLayout() {
             <span>Выйти</span>
           </button>
         </div>
-      </aside>
+  </>;
 
+  return (
+    <div className="app-shell">
+      <aside className="sidebar desktop-sidebar">{sidebar}</aside>
+      <dialog ref={mobileMenu} id="mobile-navigation" className="mobile-navigation" aria-label="Меню"
+        onClose={() => setMenuOpen(false)}
+        onClick={(event) => { if (event.target === event.currentTarget) mobileMenu.current?.close(); }}>
+        {menuOpen && <div className="sidebar mobile-sidebar">
+          <button type="button" className="mobile-menu-close" autoFocus aria-label="Закрыть меню"
+            onClick={() => mobileMenu.current?.close()}><X size={21} aria-hidden="true" /></button>
+          {sidebar}
+        </div>}
+      </dialog>
       <main className="main-area">
         <header className="topbar">
+          <button type="button" className="mobile-menu-toggle" aria-label="Открыть меню" aria-haspopup="dialog"
+            aria-expanded={menuOpen} aria-controls="mobile-navigation" onClick={() => {
+              mobileMenu.current?.showModal();
+              setMenuOpen(true);
+            }}><Menu size={22} aria-hidden="true" /></button>
           <div className="topbar-title">
             <ChefHat size={21} />
             <span>Сервис корпоративного питания</span>

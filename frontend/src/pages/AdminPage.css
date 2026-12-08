@@ -315,3 +315,6 @@
 .admin-office-checklist { display: grid; gap: 7px; padding: 10px; max-height: 220px; overflow: auto; border: 1px solid var(--border-cool); border-radius: 8px; }
 .admin-office-checklist label { display: flex; flex-direction: row; align-items: center; gap: 8px; cursor: pointer; }
 .admin-office-checklist input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; flex: 0 0 16px; }
+
+.admin-list-header label { min-width: 0; max-width: 100%; }
+.admin-list-header select, .admin-list-header input { max-width: 100%; }

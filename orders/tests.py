@@ -99,6 +99,30 @@ class CreateOrderTests(TestCase):
                 comment="Тестовый комментарий",
             )
 
+    def test_new_limit_counts_existing_orders_without_cancelling_them(self):
+        order = self.create_with_fixed_time()
+        employee = self.create_second_employee()
+        self.daily_limit.amount = Decimal('300.00')
+        self.daily_limit.save(update_fields=['amount'])
+        with patch("orders.services.timezone.now", return_value=self.fixed_now):
+            with self.assertRaisesMessage(ValidationError, "Превышен дневной лимит офиса"):
+                create_order(employee, self.menu, [{"menu_item_id": self.menu_item.pk, "quantity": 1}])
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.NEW)
+        self.assertEqual(order.total_amount, Decimal('350.00'))
+        self.assertEqual(Order.objects.count(), 1)
+
+    def test_weekly_change_closes_checkout_without_changing_existing_orders(self):
+        order = self.create_with_fixed_time()
+        employee = self.create_second_employee()
+        OfficeSchedule.objects.filter(office=self.office).update(order_close_time=time(9))
+        with patch("orders.services.timezone.now", return_value=self.fixed_now):
+            with self.assertRaisesMessage(ValidationError, "Сейчас приём заказов закрыт"):
+                create_order(employee, self.menu, [{"menu_item_id": self.menu_item.pk, "quantity": 1}])
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.NEW)
+        self.assertEqual(Order.objects.count(), 1)
+
     def test_windows_open_exactly_at_office_local_time(self):
         schedule = OfficeSchedule.objects.get(office=self.office)
         schedule.order_open_time = time(10)

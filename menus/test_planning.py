@@ -185,7 +185,8 @@ class PlanningWorkflowTests(APITestCase):
         with patch('django.utils.timezone.now', return_value=self.now + timedelta(days=1)):
             rejected = self.client.delete(url, {'date': self.date}, format='json')
         self.assertEqual(rejected.status_code, 400, rejected.data)
-        removed = self.client.delete(url, {'date': self.date}, format='json')
+        with patch('django.utils.timezone.now', return_value=self.now):
+            removed = self.client.delete(url, {'date': self.date}, format='json')
         self.assertEqual(removed.status_code, 204, removed.data)
         self.assertEqual(self.client.get(url).data['plans'], [])
         self.client.force_authenticate(fresh)
