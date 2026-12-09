@@ -627,7 +627,12 @@ textarea { resize: none; }
   .topbar-office:not(:empty) { display: block; min-width: 0; width: min(45%, 190px); margin-right: auto; }
   .topbar-office .sidebar-office-scope { margin: 0; gap: 2px; font-size: 11px; }
   .topbar:has(.topbar-office:not(:empty)) .topbar-title { display: none; }
-  .topbar-user { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .topbar-user {
+    max-width: 46%;
+    text-align: right;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
   .mobile-menu-toggle, .mobile-menu-close {
     display: grid;
     place-items: center;
