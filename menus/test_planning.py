@@ -102,6 +102,7 @@ class PlanningWorkflowTests(APITestCase):
             response = self.client.get(reverse('menu-list'))
             self.assertEqual(response.data[0]['schedule']['state'], 'open')
             self.assertTrue(response.data[0]['items'][0]['is_halal'])
+            self.assertEqual(response.data[0]['items'][0]['weight_grams'], 220)
             response = self.client.post(reverse('order-list-create'), payload, format='json')
             self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(KitchenStock.objects.get().reserved_quantity, 2)

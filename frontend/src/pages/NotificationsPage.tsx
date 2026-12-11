@@ -16,7 +16,8 @@ type NotificationItem = {
 const cardStyle = {
   background: '#fff',
   border: '1px solid var(--border-cool)',
-  borderRadius: 14,
+  borderRadius: 'var(--workspace-panel-radius, 14px)',
+  boxShadow: 'var(--workspace-panel-shadow, none)',
   padding: 20,
   marginBottom: 12,
 } as const;
@@ -84,7 +85,7 @@ export default function NotificationsPage() {
   const unreadCount = notifications.filter((item) => !item.is_read).length;
 
   return (
-    <section style={{ color: 'var(--ink)' }}>
+    <section className="notifications-page" style={{ color: 'var(--ink)' }}>
       <div className="welcome-block">
         <span className="eyebrow">АННОНА СЕРВИС</span>
         <h1>Уведомления</h1>

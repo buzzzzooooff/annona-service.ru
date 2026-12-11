@@ -12,6 +12,7 @@ export default function LoginPage({ employee = false }: { employee?: boolean }) 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [privacyConsent, setPrivacyConsent] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -34,7 +35,7 @@ export default function LoginPage({ employee = false }: { employee?: boolean }) 
     setSubmitting(true);
 
     try {
-      await login(username.trim(), password, employee);
+      await login(username.trim(), password, employee, privacyConsent);
       navigate('/dashboard', { replace: true });
     } catch (error) {
       setError(getApiErrorMessage(error, employee
@@ -46,7 +47,15 @@ export default function LoginPage({ employee = false }: { employee?: boolean }) 
   }
 
   return (
-    <main className="login-page">
+    <main className="login-page login-page-split">
+      <aside className="login-brand-panel" aria-label="Аннона Сервис">
+        <div className="login-brand-lockup">
+          <div className="brand-mark"><img src={`${import.meta.env.BASE_URL}annona.svg`} alt="" /></div>
+          <strong>Аннона Сервис</strong>
+        </div>
+        <p>Корпоративное<br />питание</p>
+        <div className="login-brand-art" aria-hidden="true"><span /></div>
+      </aside>
       <section className="login-card">
         <div className="brand-mark">
           <img src={`${import.meta.env.BASE_URL}annona.svg`} alt="" />
@@ -93,12 +102,26 @@ export default function LoginPage({ employee = false }: { employee?: boolean }) 
             </button>
           </div>
 
+          {employee && (
+            <section className="privacy-consent" aria-labelledby="card-consent-title">
+              <h2 id="card-consent-title">Персональные данные</h2>
+              <label>
+                <input type="checkbox" checked={privacyConsent} onChange={(event) => setPrivacyConsent(event.target.checked)} required />
+                <span>Я ознакомился с политикой и даю согласие на обработку моих персональных данных.</span>
+              </label>
+              <div className="privacy-consent-links">
+                <a href="/privacy-consent/?preview=1" target="_blank" rel="noopener noreferrer">Текст согласия</a>
+                <a href="/privacy-policy/" target="_blank" rel="noopener noreferrer">Политика обработки персональных данных</a>
+              </div>
+            </section>
+          )}
+
           {error && <div className="form-error" role="alert">{error}</div>}
 
           <button
             className="primary-button login-submit"
             type="submit"
-            disabled={submitting}
+            disabled={submitting || (employee && !privacyConsent)}
           >
             {submitting ? 'Проверяем данные…' : employee ? 'Продолжить' : 'Войти'}
           </button>
@@ -111,12 +134,11 @@ export default function LoginPage({ employee = false }: { employee?: boolean }) 
           </Link>
         </nav>
 
-        <p className="login-footer">
-          Аннона Сервис<br />
+        {!employee && <p className="login-footer">
           <a className="privacy-link" href="/privacy-policy/" target="_blank" rel="noopener noreferrer">
             Политика обработки персональных данных
           </a>
-        </p>
+        </p>}
       </section>
     </main>
   );

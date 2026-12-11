@@ -138,7 +138,9 @@ export default function MenuPlanningPage() {
 
       <WeeklyCalendar date={date} onChange={setDate} disabled={saving} label="Перейти к дате" caption={(day) => {
         const entry = data?.plans.find((item) => item.date === day);
-        return entry?.published ? { text: 'Опубликовано', shortText: 'Есть меню', tone: 'available' } : entry ? 'Черновик' : 'Нет меню';
+        return entry?.published
+          ? { text: 'Опубликовано', shortText: 'Есть меню', tone: 'available' }
+          : entry ? { text: 'Черновик', tone: 'draft' } : 'Нет меню';
       }} />
 
       {canDelete && deleteDate === date && <InlineConfirmation message="Удалить меню на эту дату? Оформленные заказы сохранятся."

@@ -12,6 +12,7 @@ from django.template.loader import render_to_string
 from django.utils.decorators import method_decorator
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from rest_framework import serializers, throttling
@@ -21,6 +22,7 @@ from rest_framework.views import APIView
 
 from employees.models import EmployeeProfile
 from .employee_access import active_employee_profiles
+from .models import User
 from .passwords import PRIVACY_CONSENT_VERSION, privacy_consent_context, set_permanent_password
 from .serializers import CurrentUserSerializer
 
@@ -34,6 +36,7 @@ class EmployeeCardSerializer(serializers.Serializer):
 
 class EmployeeLoginSerializer(EmployeeCardSerializer):
     password = serializers.CharField(write_only=True, trim_whitespace=False)
+    privacy_consent = serializers.BooleanField(required=False, write_only=True)
 
 
 class ResetTokenSerializer(serializers.Serializer):
@@ -113,6 +116,19 @@ class EmployeeLoginView(PublicEmployeeAuthView):
 
         if not user.is_first_login:
             raise serializers.ValidationError('Ваш постоянный пароль уже установлен. Войдите по логину.')
+
+        if not serializer.validated_data.get('privacy_consent'):
+            raise serializers.ValidationError({'privacy_consent': 'Подтвердите согласие на обработку персональных данных.'})
+
+        if user.requires_privacy_consent:
+            consent_at = timezone.now()
+            consent_recorded = User.objects.filter(
+                pk=user.pk, password=user.password, is_active=True, is_first_login=True, privacy_consent_at__isnull=True,
+            ).update(privacy_consent_at=consent_at, privacy_consent_version=PRIVACY_CONSENT_VERSION)
+            if not consent_recorded:
+                raise serializers.ValidationError({'detail': 'Данные входа изменились. Войдите заново.'})
+            user.privacy_consent_at = consent_at
+            user.privacy_consent_version = PRIVACY_CONSENT_VERSION
 
         login(request, user)
         return Response({'user': CurrentUserSerializer(user).data, 'detail': 'Вход выполнен.'})

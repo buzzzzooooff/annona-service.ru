@@ -164,13 +164,13 @@ class EmployeeProfileAccessTests(TestCase):
 
         employee = APIClient()
         response = employee.post('/api/auth/employee/login/', {
-            'employee_number': profile.employee_number, 'password': temporary,
+            'employee_number': profile.employee_number, 'password': temporary, 'privacy_consent': True,
         }, format='json')
         self.assertEqual(response.status_code, 200, response.data)
         new_password = 'Permanent-password-47!'
         response = employee.post('/api/auth/change-password/', {
             'current_password': temporary, 'new_password': new_password,
-            'new_password_confirm': new_password, 'privacy_consent': True,
+            'new_password_confirm': new_password,
         }, format='json')
         self.assertEqual(response.status_code, 200, response.data)
         profile.user.refresh_from_db()

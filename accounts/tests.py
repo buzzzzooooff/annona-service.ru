@@ -32,13 +32,35 @@ class AuthenticationTests(TestCase):
     def test_login_returns_user(self):
         response = self.client.post(
             '/api/auth/employee/login/',
-            {'employee_number': self.card, 'password': self.password},
+            {'employee_number': self.card, 'password': self.password, 'privacy_consent': True},
             format='json',
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['user']['username'], 'auth_test_user')
         self.assertTrue(response.data['user']['is_first_login'])
+        self.assertFalse(response.data['user']['requires_privacy_consent'])
         self.assertEqual(response.data['user']['employee_number'], self.card)
+        self.user.refresh_from_db()
+        self.assertIsNotNone(self.user.privacy_consent_at)
+        self.assertEqual(self.user.privacy_consent_version, 'v1')
+
+        new_password = 'New-Strong-Password-2026!'
+        response = self.client.post('/api/auth/change-password/', {
+            'current_password': self.password,
+            'new_password': new_password,
+            'new_password_confirm': new_password,
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+
+    def test_card_login_requires_consent_before_opening_a_session(self):
+        response = self.client.post('/api/auth/employee/login/', {
+            'employee_number': self.card, 'password': self.password,
+        }, format='json')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('privacy_consent', response.data)
+        self.assertEqual(self.client.get('/api/auth/me/').status_code, 403)
+        self.user.refresh_from_db()
+        self.assertIsNone(self.user.privacy_consent_at)
 
     def test_first_login_by_employee_username_points_to_card_login(self):
         response = self.client.post('/api/auth/login/', {
@@ -165,6 +187,9 @@ class AuthenticationTests(TestCase):
     def test_policy_is_public_and_consent_document_is_private(self):
         self.assertContains(self.client.get('/privacy-policy/'), 'Политика обработки персональных данных')
         self.assertEqual(self.client.get('/privacy-consent/').status_code, 404)
+        preview = self.client.get('/privacy-consent/?preview=1')
+        self.assertContains(preview, '[ФИО сотрудника]')
+        self.assertNotContains(preview, self.user.username)
 
         self.client.force_login(self.user)
         response = self.client.get('/privacy-consent/')
@@ -224,7 +249,7 @@ class AuthenticationTests(TestCase):
 
         employee_session = APIClient()
         login = employee_session.post('/api/auth/employee/login/', {
-            'employee_number': self.card, 'password': temporary,
+            'employee_number': self.card, 'password': temporary, 'privacy_consent': True,
         }, format='json')
         self.assertEqual(login.status_code, 200, login.data)
         self.assertTrue(login.data['user']['is_first_login'])

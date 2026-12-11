@@ -27,12 +27,15 @@ from .serializers import (
 @never_cache
 def privacy_consent_document(request):
     user = request.user
-    if not user.is_authenticated or user.role != User.Role.EMPLOYEE:
+    if request.GET.get('preview') == '1':
+        context = {'full_name': '[ФИО сотрудника]', 'organization_name': '[организация]', 'username': '[логин]'}
+    elif user.is_authenticated and user.role == User.Role.EMPLOYEE:
+        context = privacy_consent_context(user)
+    else:
         raise Http404
 
     return render(
-        request, f'accounts/privacy_consent_{PRIVACY_CONSENT_VERSION}.html',
-        privacy_consent_context(user),
+        request, f'accounts/privacy_consent_{PRIVACY_CONSENT_VERSION}.html', context,
     )
 
 

@@ -10,7 +10,7 @@ import type { Kitchen, Office, Organization } from '../types/admin';
 import type { Delivery } from '../types/deliveries';
 import type { Order } from '../types/orders';
 import type { ScheduleException, WeeklySchedule } from '../types/settings';
-import { ArrowRight, Building2, ClipboardList, CookingPot, Store, Truck, Wallet } from 'lucide-react';
+import { ArrowRight, Building2, CalendarDays, ClipboardList, CookingPot, Store, Truck, Wallet } from 'lucide-react';
 import './AdminOverview.css';
 
 type Overview = {
@@ -77,16 +77,19 @@ export default function AdminOverview() {
   return (
     <section className="overview-page">
       <header className="overview-hero">
-        <h1>{now.toLocaleDateString('ru-RU', { dateStyle: 'full' })}</h1>
-        <Link to="/reports">Отчёты <ArrowRight size={17} aria-hidden="true" /></Link>
+        <div>
+          <p className="overview-date"><CalendarDays size={16} aria-hidden="true" />{now.toLocaleDateString('ru-RU', { dateStyle: 'full' })}</p>
+          <h1>Сводка на сегодня</h1>
+        </div>
+        <Link to="/reports">Открыть отчёты <ArrowRight size={17} aria-hidden="true" /></Link>
       </header>
       {error && <p className="settings-error" role="alert">{error}</p>}
       {!data && !error && <p role="status">Загружаем сводку…</p>}
       {data && <>
         <nav className="overview-metrics" aria-label="Заказы и доставки сегодня">
-          <Link to="/orders"><ClipboardList /><span>Заказы сегодня</span><strong>{orders.length}</strong><small>Новых: {orders.filter(({ status }) => status === 'new').length}</small></Link>
-          <Link to="/reports"><Wallet /><span>Сумма заказов</span><strong>{money.format(orders.filter(({ status }) => status !== 'cancelled').reduce((total, order) => total + Number(order.total_amount), 0))}</strong><small>За сегодня без отменённых</small></Link>
-          <Link to="/deliveries"><Truck /><span>Доставки сегодня</span><strong>{deliveries.length}</strong><small>Задержаны: {delayed.length}</small></Link>
+          <Link to="/orders"><div className="overview-metric-head"><ClipboardList aria-hidden="true" /><ArrowRight aria-hidden="true" /></div><span>Заказы сегодня</span><strong>{orders.length}</strong><small>Новых: {orders.filter(({ status }) => status === 'new').length}</small></Link>
+          <Link to="/reports"><div className="overview-metric-head"><Wallet aria-hidden="true" /><ArrowRight aria-hidden="true" /></div><span>Сумма заказов</span><strong>{money.format(orders.filter(({ status }) => status !== 'cancelled').reduce((total, order) => total + Number(order.total_amount), 0))}</strong><small>За сегодня без отменённых</small></Link>
+          <Link to="/deliveries"><div className="overview-metric-head"><Truck aria-hidden="true" /><ArrowRight aria-hidden="true" /></div><span>Доставки сегодня</span><strong>{deliveries.length}</strong><small>Задержаны: {delayed.length}</small></Link>
         </nav>
 
         <div className="overview-columns">
@@ -102,7 +105,7 @@ export default function AdminOverview() {
                       <td>{!schedule ? 'Не настроен' : !schedule.is_working_day ? 'Нерабочий день'
                         : schedule.order_open_time && schedule.order_close_time
                           ? `${schedule.order_open_time.slice(0, 5)}–${schedule.order_close_time.slice(0, 5)}` : 'Не настроен'}</td>
-                      <td>{hasMenu ? 'Опубликовано' : 'Нет меню'}</td>
+                      <td><span className={hasMenu ? 'overview-menu-status available' : 'overview-menu-status'}>{hasMenu ? 'Опубликовано' : 'Нет меню'}</span></td>
                       <td>{orders}</td><td>{deliveries}</td>
                     </tr>
                   ))}</tbody>

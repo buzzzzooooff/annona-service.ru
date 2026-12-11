@@ -35,6 +35,7 @@ import {
   CheckCircle2,
   Clock3,
   CalendarDays,
+  ChevronRight,
 } from 'lucide-react';
 
 import { useAuth } from '../auth';
@@ -66,7 +67,7 @@ const navigation: Record<
   ],
 
   manager: [
-    { label: 'Календарь меню', path: '/manager/menu', icon: House },
+    { label: 'Календарь меню', path: '/manager/menu', icon: CalendarDays },
     { label: 'Сводка по порциям', path: '/manager/portions', icon: ClipboardList },
   ],
 
@@ -153,6 +154,13 @@ export default function AppLayout() {
   if (!user) return null;
 
   const links = navigation[user.role] ?? navigation.employee;
+  const currentSection = links.find(({ path }) =>
+    location.pathname === path || location.pathname.startsWith(`${path}/`),
+  )?.label ?? ({
+    '/deliveries': 'Доставки',
+    '/catalog': 'Каталог',
+    '/operator/menu': 'Управление меню',
+  }[location.pathname] ?? 'Рабочее пространство');
 
   const fullName =
     [user.first_name, user.last_name].filter(Boolean).join(' ') ||
@@ -183,7 +191,7 @@ export default function AppLayout() {
 
         {officeSelector}
 
-        <nav className="sidebar-nav">
+        <nav className="sidebar-nav" aria-label="Основная навигация">
           {links.map(({ label, path, icon: Icon }) => (
             <NavLink
               key={path}
@@ -196,7 +204,7 @@ export default function AppLayout() {
               title={label}
               onClick={() => mobileMenu.current?.close()}
             >
-              <Icon size={19} />
+              <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
               <span className="nav-label">{label}</span>
               {path === '/notifications' && unreadCount > 0 && (
                 <span className="nav-notification-count" aria-label={`Непрочитанных уведомлений: ${unreadCount}`}
@@ -273,7 +281,12 @@ export default function AppLayout() {
             }}><Menu size={22} aria-hidden="true" /></button>
           <div className="topbar-title">
             <ChefHat size={21} />
-            <span>Сервис корпоративного питания</span>
+            <span>{currentSection}</span>
+          </div>
+          <div className="topbar-context">
+            <span>{roleNames[user.role]}</span>
+            <ChevronRight size={14} aria-hidden="true" />
+            <strong>{currentSection}</strong>
           </div>
 
           <div className="topbar-office">{officeSelector}</div>
@@ -411,7 +424,7 @@ function OperatorDashboard({ kitchenName }: { kitchenName?: string | null }) {
     },
     {
       title: 'Окна заказа',
-      description: 'Настроить время приёма заказов и доставки по офисам',
+      description: 'Посмотреть время приёма заказов и доставки по офисам',
       path: '/operator/schedule',
       icon: CalendarDays,
     },
@@ -426,28 +439,12 @@ function OperatorDashboard({ kitchenName }: { kitchenName?: string | null }) {
   } as const;
 
   return (
-    <section>
-      <div className="welcome-block">
-        <span className="eyebrow">АННОНА СЕРВИС · РАБОЧИЙ ДЕНЬ</span>
-        <h1>Панель оператора кухни</h1>
-        <p>Оперативная информация по заказам и доставкам на сегодня.</p>
-
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: 12,
-            marginTop: 16,
-          }}
-        >
-          {kitchenName && (
-            <span style={{ fontWeight: 600 }}>{kitchenName}</span>
-          )}
-          <span style={{ color: 'var(--text-muted, #52657e)', fontSize: 13 }}>
-            <CalendarDays size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-            {todayLabel}
-          </span>
+    <section className="operator-overview">
+      <div className="welcome-block overview-hero">
+        <div>
+          <p className="overview-date"><CalendarDays size={16} aria-hidden="true" />{todayLabel}</p>
+          <h1>Заказы и доставки</h1>
+          {kitchenName && <p>{kitchenName}</p>}
         </div>
       </div>
 

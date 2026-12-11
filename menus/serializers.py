@@ -20,6 +20,9 @@ class MenuItemSerializer(serializers.ModelSerializer):
     organization_id = serializers.IntegerField(
         source='organization_product.organization_id', read_only=True,
     )
+    weight_grams = serializers.IntegerField(
+        source='organization_product.product.weight_grams', read_only=True,
+    )
     energy_kcal = serializers.IntegerField(
         source='organization_product.product.energy_kcal', read_only=True,
     )
@@ -58,6 +61,7 @@ class MenuItemSerializer(serializers.ModelSerializer):
             'product_name',
             'category_name',
             'photo',
+            'weight_grams',
             'energy_kcal',
             'is_halal',
             'ingredients',

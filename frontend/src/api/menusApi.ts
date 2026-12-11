@@ -13,6 +13,7 @@ export interface MenuItem {
   stock_quantity: number | null;
   is_available: boolean;
   is_halal: boolean;
+  weight_grams: number | null;
   energy_kcal: number | null;
 }
 

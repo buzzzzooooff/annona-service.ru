@@ -63,7 +63,8 @@ const transitions: Record<FeedbackStatus, FeedbackStatus[]> = {
 const cardStyle = {
   background: '#fff',
   border: '1px solid var(--border-cool)',
-  borderRadius: 14,
+  borderRadius: 'var(--workspace-panel-radius, 14px)',
+  boxShadow: 'var(--workspace-panel-shadow, none)',
   padding: 20,
   marginBottom: 16,
 } as const;
@@ -75,7 +76,7 @@ const inputStyle = {
   border: '1px solid var(--border-cool)',
   borderRadius: 9,
   font: 'inherit',
-  background: '#fff',
+  background: 'var(--workspace-field-background, #fff)',
 };
 
 const buttonStyle = {
@@ -216,7 +217,7 @@ export default function FeedbackPage() {
   }
 
   return (
-    <section style={{ color: 'var(--ink)' }}>
+    <section className="feedback-page" style={{ color: 'var(--ink)' }}>
       <div className="welcome-block">
         <span className="eyebrow">АННОНА СЕРВИС</span>
         <h1>Обратная связь</h1>
@@ -246,7 +247,7 @@ export default function FeedbackPage() {
       )}
 
       {isEmployee && (
-        <form style={cardStyle} onSubmit={handleSubmit}>
+        <form className="feedback-create" style={cardStyle} onSubmit={handleSubmit}>
           <h2 style={{ marginTop: 0 }}>Новое обращение</h2>
 
           <label htmlFor="feedback-type">Тип обращения</label>
@@ -295,7 +296,7 @@ export default function FeedbackPage() {
         </form>
       )}
 
-      <div style={cardStyle}>
+      <div className="feedback-list-panel" style={cardStyle}>
         <div style={{
           display: 'flex', justifyContent: 'space-between',
           alignItems: 'center', flexWrap: 'wrap', gap: 12,

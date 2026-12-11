@@ -22,12 +22,14 @@ export default function WeeklyCalendar({
 }: {
   date: string;
   onChange: (date: string) => void;
-  caption: (date: string) => string | { text: string; shortText?: string; tone?: 'past' | 'available' };
+  caption: (date: string) => string | { text: string; shortText?: string; tone?: 'past' | 'available' | 'draft' };
   disabled?: boolean;
   label?: string;
 }) {
   const monday = shiftDate(date, -((new Date(`${date}T12:00`).getDay() + 6) % 7));
   const week = Array.from({ length: 7 }, (_, index) => shiftDate(monday, index));
+  const selected = caption(date);
+  const selectedCaption = typeof selected === 'string' ? selected : selected.text;
 
   return (
     <section className="weekly-calendar" aria-label={label}>
@@ -61,6 +63,10 @@ export default function WeeklyCalendar({
           );
         })}
       </div>
+      {selectedCaption.trim() && <p className="weekly-mobile-caption" aria-hidden="true">
+        <strong>{dateLabel(date, { day: 'numeric', month: 'long' })}</strong>
+        <span data-tone={typeof selected === 'string' ? undefined : selected.tone}>{selectedCaption}</span>
+      </p>}
     </section>
   );
 }

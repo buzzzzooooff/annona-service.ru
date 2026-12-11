@@ -81,11 +81,11 @@ export default function ChangePasswordPage() {
         </div>
 
         <div className="login-heading">
-          <h1>{user.requires_privacy_consent ? 'Завершите первый вход' : 'Создайте новый пароль'}</h1>
+          <h1>{user.role === 'employee' ? 'Завершите первый вход' : 'Создайте новый пароль'}</h1>
           <p>
             {user.requires_privacy_consent
               ? 'Задайте постоянный пароль и ознакомьтесь с документами об обработке персональных данных.'
-              : 'Перед началом работы необходимо изменить временный пароль.'}
+              : 'Замените временный пароль постоянным. Он понадобится для следующих входов по логину.'}
           </p>
         </div>
 
@@ -160,7 +160,7 @@ export default function ChangePasswordPage() {
             onClick={() => void savePassword()}
             disabled={submitting || (user.requires_privacy_consent && !privacyConsent)}
           >
-            {submitting ? 'Сохранение…' : user.requires_privacy_consent ? 'Войти' : 'Сохранить пароль'}
+            {submitting ? 'Сохранение…' : user.role === 'employee' ? 'Сохранить пароль и войти' : 'Сохранить пароль'}
           </button>
         </form>
         {!user.requires_privacy_consent && (

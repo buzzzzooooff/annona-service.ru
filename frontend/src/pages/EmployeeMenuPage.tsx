@@ -296,7 +296,6 @@ export default function EmployeeMenuPage() {
   return (
     <section className="employee-menu-page">
       <div className="welcome-block">
-        <span className="eyebrow">АННОНА СЕРВИС</span>
         <h1>Оформить заказ</h1>
         <p>Выберите блюда и оформите заказ на нужную дату.</p>
       </div>
@@ -381,6 +380,7 @@ export default function EmployeeMenuPage() {
                 </div>
               </div>
 
+              <div className="employee-menu-body">
               {selectedMenu.items.length === 0 ? (
                 <div className="menu-empty">
                   В этом меню пока нет блюд.
@@ -422,8 +422,9 @@ export default function EmployeeMenuPage() {
                           )}
 
                           <h3>{item.product_name}</h3>
-                          {(item.is_halal || item.energy_kcal != null) && (
+                          {(item.weight_grams != null || item.is_halal || item.energy_kcal != null) && (
                             <div className="employee-dish-badges">
+                              {item.weight_grams != null && <small>{item.weight_grams} г</small>}
                               {item.is_halal && <small>Халяль</small>}
                               {item.energy_kcal != null && <small>{item.energy_kcal} Ккал</small>}
                             </div>
@@ -516,7 +517,10 @@ export default function EmployeeMenuPage() {
                   <strong>{formatPrice(totalPrice)}</strong>
                 </div>
 
-                {budget && <p>Дневной лимит: {formatPrice(budget.amount)}. Осталось на сегодня: {formatPrice(Math.max(0, Number(budget.remaining) - totalPrice))}.</p>}
+                {budget && <dl className="employee-cart-budget">
+                  <div><dt>Дневной лимит</dt><dd>{formatPrice(budget.amount)}</dd></div>
+                  <div><dt>Осталось на сегодня</dt><dd>{formatPrice(Math.max(0, Number(budget.remaining) - totalPrice))}</dd></div>
+                </dl>}
                 {overBudget && <p className="menu-message menu-error" role="status">Лимит превышен на {formatPrice(totalPrice - Number(budget?.remaining))}. Уберите часть блюд.</p>}
 
                 {cartItems.length > 0 ? (
@@ -566,6 +570,7 @@ export default function EmployeeMenuPage() {
                 </button>
               </div>
               )}
+              </div>
             </>
           )}
         </>
