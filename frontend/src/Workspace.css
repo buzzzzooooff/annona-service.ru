@@ -12,7 +12,8 @@
 }
 
 .topbar-context,
-.login-brand-panel {
+.login-brand-panel,
+.overview-offices {
   display: none;
 }
 
@@ -291,16 +292,6 @@
   .overview-table thead th:first-child { border-radius: 8px 0 0 8px; }
   .overview-table thead th:last-child { border-radius: 0 8px 8px 0; }
   .overview-table th, .overview-table td { padding: 12px 9px; }
-  .overview-menu-status {
-    display: inline-block;
-    padding: 4px 8px;
-    border-radius: 6px;
-    background: #eef1f7;
-    color: var(--ink-muted);
-    font-size: 11px;
-    white-space: nowrap;
-  }
-  .overview-menu-status.available { background: #e3f3eb; color: #245c46; }
   .overview-catalog { font-size: 13px; }
   .operator-overview .overview-hero p { color: #e1e9ff; }
   .operator-overview .overview-hero h1 + p { margin-top: 7px; }
@@ -416,6 +407,17 @@
 }
 
 .weekly-mobile-caption { display: none; }
+.overview-menu-status {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #eef1f7;
+  color: var(--ink-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.overview-menu-status.available { background: #e3f3eb; color: #245c46; }
+
 .weekly-calendar-days small[data-tone="draft"] {
   padding: 2px 5px;
   border-radius: 6px;
@@ -510,7 +512,14 @@
   .overview-metrics > a > span { color: var(--ink-muted); font-weight: 600; font-size: 13px; }
   .overview-metrics strong { grid-column: 2; }
   .overview-metrics small { grid-column: 2; }
-  .overview-menu-status.available { color: #245c46; }
+  .overview-table-wrap { display: none; }
+  .overview-offices { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .overview-offices li { padding: 10px; border-radius: 10px; background: #f5f7fc; }
+  .overview-office-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 5px 8px; }
+  .overview-office-heading > strong { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+  .overview-offices dl { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; margin: 8px 0 0; font-size: 11px; }
+  .overview-offices dt { color: var(--ink-muted); }
+  .overview-offices dd { margin: 3px 0 0; }
 
   .weekly-calendar { padding: 10px; border-radius: 16px; }
   .weekly-calendar-header { gap: 8px; }

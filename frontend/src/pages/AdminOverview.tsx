@@ -66,7 +66,9 @@ export default function AdminOverview() {
   const delayed = deliveries.filter((delivery) => delivery.status === 'delayed');
   const officeRows = officeSchedules.map(({ office, schedule }) => ({
     office,
-    schedule,
+    orderWindow: !schedule ? 'Не настроен' : !schedule.is_working_day ? 'Нерабочий день'
+      : schedule.order_open_time && schedule.order_close_time
+        ? `${schedule.order_open_time.slice(0, 5)}–${schedule.order_close_time.slice(0, 5)}` : 'Не настроен',
     hasMenu: data?.menus.some((menu) => menu.is_published && menu.kitchen === office.kitchen &&
       (menu.office === null || menu.office === office.id) &&
       menu.items.some((item) => item.organization_id === office.organization)),
@@ -96,21 +98,36 @@ export default function AdminOverview() {
           <section className="overview-panel">
             <h2>Питание по офисам</h2>
             {officeRows.length ? (
-              <div className="overview-table-wrap">
-                <table className="overview-table">
-                  <thead><tr><th>Офис</th><th>Приём заказов</th><th>Меню</th><th>Заказы</th><th>Доставки</th></tr></thead>
-                  <tbody>{officeRows.map(({ office, schedule, hasMenu, orders, deliveries }) => (
-                    <tr key={office.id}>
-                      <th scope="row">{office.name}</th>
-                      <td>{!schedule ? 'Не настроен' : !schedule.is_working_day ? 'Нерабочий день'
-                        : schedule.order_open_time && schedule.order_close_time
-                          ? `${schedule.order_open_time.slice(0, 5)}–${schedule.order_close_time.slice(0, 5)}` : 'Не настроен'}</td>
-                      <td><span className={hasMenu ? 'overview-menu-status available' : 'overview-menu-status'}>{hasMenu ? 'Опубликовано' : 'Нет меню'}</span></td>
-                      <td>{orders}</td><td>{deliveries}</td>
-                    </tr>
-                  ))}</tbody>
-                </table>
-              </div>
+              <>
+                <div className="overview-table-wrap">
+                  <table className="overview-table">
+                    <thead><tr><th>Офис</th><th>Приём заказов</th><th>Меню</th><th>Заказы</th><th>Доставки</th></tr></thead>
+                    <tbody>{officeRows.map(({ office, orderWindow, hasMenu, orders, deliveries }) => (
+                      <tr key={office.id}>
+                        <th scope="row">{office.name}</th>
+                        <td>{orderWindow}</td>
+                        <td><span className={hasMenu ? 'overview-menu-status available' : 'overview-menu-status'}>{hasMenu ? 'Опубликовано' : 'Нет меню'}</span></td>
+                        <td>{orders}</td><td>{deliveries}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+                <ul className="overview-offices">
+                  {officeRows.map(({ office, orderWindow, hasMenu, orders, deliveries }) => (
+                    <li key={office.id}>
+                      <div className="overview-office-heading">
+                        <strong>{office.name}</strong>
+                        <span className={hasMenu ? 'overview-menu-status available' : 'overview-menu-status'}>{hasMenu ? 'Опубликовано' : 'Нет меню'}</span>
+                      </div>
+                      <dl>
+                        <div><dt>Приём заказов</dt><dd>{orderWindow}</dd></div>
+                        <div><dt>Заказы</dt><dd>{orders}</dd></div>
+                        <div><dt>Доставки</dt><dd>{deliveries}</dd></div>
+                      </dl>
+                    </li>
+                  ))}
+                </ul>
+              </>
             ) : <p>Активных офисов пока нет.</p>}
           </section>
 
